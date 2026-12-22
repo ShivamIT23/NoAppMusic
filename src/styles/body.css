@@ -927,6 +927,42 @@
 }
 
 /* Synced Lyrics View */
+.lyrics-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.lyrics-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+.lyrics-badge.synced {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lyrics-search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lyrics-search-form .detail-filter-input {
+  margin-left: 0;
+  width: 100%;
+}
 .lyrics-line {
   font-size: 18px;
   font-weight: 700;

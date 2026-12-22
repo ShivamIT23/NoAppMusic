@@ -1,8 +1,12 @@
 # Local user folder config (contains personal file paths)
 local-folders.json
 
-# Node / environment
+# Node / Next.js / environment
 node_modules/
+.next/
+out/
+next-env.d.ts
+tsconfig.tsbuildinfo
 .env
 .env.*
 *.log

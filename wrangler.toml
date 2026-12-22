@@ -1,0 +1,12 @@
+name = "noappmusic"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "noappmusic"
+database_id = "dd87e046-de8f-4a7f-b7e5-024c1e39a4cc"
+
+# Uncomment and set your bucket name if deploying Workers with R2 binding
+# [[r2_buckets]]
+# binding = "MUSIC_BUCKET"
+# bucket_name = "noappmusic-media"

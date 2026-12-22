@@ -1,0 +1,49 @@
+@layer theme, base, components, mui, utilities;
+
+@import "tailwindcss";
+@import "../styles/style.css" layer(components);
+@import "../styles/body.css" layer(components);
+@import "../styles/footer.css" layer(components);
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-black);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(button, input, select, textarea):not([class*="Mui"]) {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  :where(button):not([class*="Mui"]) {
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+
+  :where(button):not([class*="Mui"]):disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  :where(a):not([class*="Mui"]) {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  img {
+    display: block;
+  }
+}

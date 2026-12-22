@@ -1,43 +1,32 @@
-name: Deploy Static Site to GitHub Pages
+name: Next.js CI Build Check
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Stage public web files
-        run: |
-          mkdir -p _site
-          cp index.html style.css body.css footer.css data.js audio.js script.js sw.js manifest.webmanifest favicon.ico robots.txt sitemap.xml llms.txt llms-full.txt .nojekyll _site/
-          cp -r image _site/
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          path: "_site"
+          node-version: "22"
+          cache: "npm"
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & syntax checks
+        run: npm run check
+
+      - name: Production build
+        env:
+          CLOUD_MODE: "true"
+        run: npm run build

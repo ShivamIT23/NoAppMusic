@@ -6,6 +6,9 @@
 (function () {
   'use strict';
 
+  if (window.__NOAPPMUSIC_BOOTED__) return;
+  window.__NOAPPMUSIC_BOOTED__ = true;
+
   const DATA = window.SPOTIFY_DATA;
   const AUDIO_MOD = window.SPOTIFY_AUDIO;
   const STORAGE_KEY = 'noappmusic_state_v1';
@@ -72,6 +75,7 @@
       playlists: clone(DATA.DEFAULT_PLAYLISTS),
       recentTrackIds: ['t-1', 't-2', 't-3', 't-4', 't-5', 't-6'],
       savedOnlineTracks: [], // Persisted online tracks that user liked/added to playlists
+      savedLocalTracks: [], // Persisted metadata for local/folder tracks added to playlists or liked
       recentSearches: ['Bumble Bee', 'Synthwave', 'Rain', 'Luna Vega'],
       notifications: clone(DATA.NOTIFICATIONS),
       volume: 0.72,
@@ -119,6 +123,8 @@
   const onlineGenreCache = new Map(); // genre -> Array<track>
   const onlineTrackMap = new Map(); // id -> track object (fast lookup across all online sources)
   (state.savedOnlineTracks || []).forEach(t => { if (t && t.id) onlineTrackMap.set(t.id, t); });
+  const savedLocalTrackMap = new Map(); // id -> track metadata fallback for persisted local/folder tracks
+  (state.savedLocalTracks || []).forEach(t => { if (t && t.id) savedLocalTrackMap.set(t.id, t); });
   const audio = new AUDIO_MOD.SpotifyAudioEngine();
   audio.setVolume(state.volume);
   audio.setMuted(state.muted);
@@ -163,6 +169,9 @@
     vizRafId: null,
     lastStatTick: 0,
     lastAmbientColor: null,
+    addSongsSearch: '',
+    addSongsFilter: 'all',
+    pendingPlaylistFileCallback: null,
     activeLyricIdx: -1,
     artistShowAll: false
   };
@@ -196,6 +205,7 @@
     if (!id) return null;
     return onlineTrackMap.get(id)
       || localTracks.find(t => t.id === id)
+      || savedLocalTrackMap.get(id)
       || DATA.TRACKS.find(t => t.id === id)
       || null;
   }
@@ -206,6 +216,70 @@
     if (!state.savedOnlineTracks.some(x => x.id === t.id)) {
       state.savedOnlineTracks.unshift(t);
       if (state.savedOnlineTracks.length > 60) state.savedOnlineTracks.length = 60;
+      saveState();
+    }
+  }
+  function trackSourceKind(t) {
+    if (!t) return 'builtin';
+    if (t.provider) return 'online';
+    if (t.folderId || t.isStreamed) return 'folder';
+    if (t.localUrl || t.genre === 'Local' || t.isSavedLocal) return 'local';
+    return 'builtin';
+  }
+  function trackSourceLabel(t) {
+    const kind = trackSourceKind(t);
+    if (kind === 'folder') return t.folderName ? t.folderName.slice(0, 14) : 'Folder';
+    if (kind === 'local') return 'Local';
+    if (kind === 'online') return t.provider === 'audius' ? 'Audius' : '30s';
+    return 'Built-in';
+  }
+  function serializeTrackMeta(t) {
+    if (!t) return null;
+    const isBlob = typeof t.localUrl === 'string' && t.localUrl.startsWith('blob:');
+    return {
+      id: t.id,
+      title: t.title,
+      artistId: t.artistId || 'local',
+      artistName: trackArtistName(t),
+      albumId: t.albumId || 'local-al',
+      albumName: trackAlbumName(t),
+      folderId: t.folderId || null,
+      folderName: t.folderName || null,
+      subfolder: t.subfolder || 'Root',
+      relativePath: t.relativePath || '',
+      fileKey: t.fileKey || '',
+      duration: t.duration || 180,
+      plays: t.plays || 0,
+      genre: t.genre || 'Local',
+      explicit: !!t.explicit,
+      color: t.color || '#10b981',
+      cover: t.cover || DATA.LIKED_COVER,
+      type: t.type || 'track',
+      localUrl: isBlob ? '' : (t.localUrl || ''),
+      isStreamed: !!t.isStreamed,
+      isSavedLocal: true,
+      lyrics: Array.isArray(t.lyrics) ? t.lyrics : []
+    };
+  }
+  function rememberSavedTrack(t) {
+    if (!t) return;
+    if (t.provider) {
+      rememberOnlineTrack(t);
+      return;
+    }
+    const kind = trackSourceKind(t);
+    if (kind === 'folder' || kind === 'local') {
+      const meta = serializeTrackMeta(t);
+      if (!meta) return;
+      savedLocalTrackMap.set(meta.id, meta);
+      if (!Array.isArray(state.savedLocalTracks)) state.savedLocalTracks = [];
+      const existingIdx = state.savedLocalTracks.findIndex(x => x && x.id === meta.id);
+      if (existingIdx >= 0) state.savedLocalTracks[existingIdx] = meta;
+      else state.savedLocalTracks.unshift(meta);
+      if (state.savedLocalTracks.length > 300) state.savedLocalTracks.length = 300;
+      if (t.fileRef && typeof LocalTrackStore !== 'undefined') {
+        LocalTrackStore.put({ id: t.id, file: t.fileRef, name: t.fileRef.name, type: t.fileRef.type });
+      }
       saveState();
     }
   }
@@ -549,7 +623,7 @@
       state.likedIds.splice(idx, 1);
       toast(`Removed "${t.title}" from Liked Songs`);
     } else {
-      if (t.provider) rememberOnlineTrack(t);
+      rememberSavedTrack(t);
       state.likedIds.unshift(trackId);
       toast(`Added "${t.title}" to Liked Songs`, 'success');
     }
@@ -1493,18 +1567,24 @@
       ? activeFolder.trackIds.map(getTrack).filter(Boolean)
       : localTracks;
 
+    const looseCount = !activeFolder ? baseTracks.filter(t => !t.folderId).length : 0;
     const subfolderSet = new Set();
     baseTracks.forEach(t => {
       if (t.subfolder) subfolderSet.add(t.subfolder);
     });
     const subfolders = Array.from(subfolderSet).sort((a, b) => (a === 'Root' ? -1 : b === 'Root' ? 1 : a.localeCompare(b)));
-    if (runtime.activeSubfolder !== '__all__' && !subfolderSet.has(runtime.activeSubfolder)) {
+    if (runtime.activeSubfolder !== '__all__' && runtime.activeSubfolder !== '__added__' && !subfolderSet.has(runtime.activeSubfolder)) {
+      runtime.activeSubfolder = '__all__';
+    }
+    if (runtime.activeSubfolder === '__added__' && looseCount === 0) {
       runtime.activeSubfolder = '__all__';
     }
 
     const visibleIds = (runtime.activeSubfolder === '__all__'
       ? baseTracks
-      : baseTracks.filter(t => t.subfolder === runtime.activeSubfolder)
+      : (runtime.activeSubfolder === '__added__'
+        ? baseTracks.filter(t => !t.folderId)
+        : baseTracks.filter(t => t.subfolder === runtime.activeSubfolder))
     ).map(t => t.id);
 
     const contextName = activeFolder
@@ -1532,9 +1612,13 @@
           <div class="server-mode-text"><strong>Browser Local Mode</strong> — Play songs directly from your device with zero uploads via <em>Open Folder</em> or drag-and-drop. (Optional: run <code>node server.js</code> locally for auto-detected PC folders.)</div>
         </div>`;
 
-    const subfolderPillsHtml = subfolders.length > 1 ? `
+    const subfolderPillsHtml = (subfolders.length > 1 || (!activeFolder && looseCount > 0 && localFolders.length > 0)) ? `
       <div class="subfolder-pills">
         <button class="filter-pill ${runtime.activeSubfolder === '__all__' ? 'active' : ''}" data-subfolder-filter="__all__">All (${baseTracks.length})</button>
+        ${(!activeFolder && looseCount > 0)
+          ? `<button class="filter-pill ${runtime.activeSubfolder === '__added__' ? 'active' : ''}" data-subfolder-filter="__added__">Added Files (${looseCount})</button>`
+          : ''
+        }
         ${subfolders.map(sf => {
           const cnt = baseTracks.filter(t => t.subfolder === sf).length;
           return `<button class="filter-pill ${runtime.activeSubfolder === sf ? 'active' : ''}" data-subfolder-filter="${esc(sf)}">${esc(sf)} (${cnt})</button>`;
@@ -1608,7 +1692,11 @@
         }
         <button class="btn-primary" id="localOpenFolderBtn">${runtime.serverMode ? '+ Choose Folder' : '+ Open Folder'}</button>
         ${runtime.serverMode ? `<button class="outline-pill-btn" id="localBrowsePathBtn" title="Browse drives or paste a folder path">Browse Path…</button>` : ''}
-        <button class="outline-pill-btn" id="localViewUploadBtn">+ Add Files</button>
+        <button class="outline-pill-btn" id="localViewUploadBtn">+ Add Audio Files</button>
+        ${visibleIds.length > 0
+          ? `<button class="outline-pill-btn" data-save-as-playlist="local">+ Save as Playlist</button>`
+          : ''
+        }
         ${activeFolder && (activeFolder.source === 'server' || (activeFolder.source === 'handle' && !activeFolder.needsPermission))
           ? `<button class="outline-pill-btn" data-rescan-folder="${esc(activeFolder.id)}">Rescan</button>`
           : ''
@@ -1640,7 +1728,20 @@
     setAmbient(pl.color || '#1ed760');
     const tracks = pl.trackIds.map(getTrack).filter(Boolean);
     const totalSec = tracks.reduce((s, t) => s + (t.duration || 0), 0);
-    const addCandidates = allTracks().filter(t => !pl.trackIds.includes(t.id));
+    const allCandidates = allTracks().filter(t => !pl.trackIds.includes(t.id));
+    const addFilter = runtime.addSongsFilter || 'all';
+    const addQuery = (runtime.addSongsSearch || '').trim().toLowerCase();
+    const filteredCandidates = allCandidates.filter(t => {
+      const kind = trackSourceKind(t);
+      if (addFilter === 'folder' && kind !== 'folder') return false;
+      if (addFilter === 'local' && kind !== 'local') return false;
+      if (addFilter === 'builtin' && kind !== 'builtin') return false;
+      if (!addQuery) return true;
+      return t.title.toLowerCase().includes(addQuery)
+        || trackArtistName(t).toLowerCase().includes(addQuery)
+        || trackAlbumName(t).toLowerCase().includes(addQuery)
+        || (t.folderName || '').toLowerCase().includes(addQuery);
+    });
 
     mainContent.innerHTML = `
       ${renderBackButton()}
@@ -1661,9 +1762,11 @@
       </div>
       <div class="detail-actions">
         <button class="hero-play-btn" data-quick-play-type="playlist" data-quick-play-id="${esc(pl.id)}" title="Play playlist">${ICONS.playLg}</button>
+        <button class="btn-primary" data-pl-add-files="${esc(pl.id)}" title="Select one or more audio files from your computer">+ Add Audio Files</button>
         <button class="outline-pill-btn ${pl.pinned ? 'active' : ''}" data-pin-pl="${esc(pl.id)}">${pl.pinned ? 'Pinned' : 'Pin'}</button>
         <button class="outline-pill-btn" data-edit-pl="${esc(pl.id)}">Edit</button>
-        <button class="outline-pill-btn" data-export-pl="${esc(pl.id)}">Export JSON</button>
+        <button class="outline-pill-btn" data-export-pl="${esc(pl.id)}">Save JSON</button>
+        <button class="outline-pill-btn" data-export-m3u="${esc(pl.id)}">Save .m3u</button>
         <button class="outline-pill-btn" data-dup-pl="${esc(pl.id)}">Duplicate</button>
         <button class="outline-pill-btn" style="color:var(--danger);border-color:rgba(241,94,108,0.45)" data-del-pl="${esc(pl.id)}">Delete</button>
         <input class="detail-filter-input" id="detailFilterInput" placeholder="Filter songs..." value="${esc(runtime.playlistFilterText)}">
@@ -1676,17 +1779,27 @@
         allowReorder: !runtime.playlistFilterText && runtime.playlistSort.key === 'default'
       })}
       <div class="add-songs-box">
-        <h3>Let's find something for your playlist</h3>
-        ${addCandidates.slice(0, 6).map(t => `
+        <h3>Add songs from local files or opened folders</h3>
+        <div class="add-songs-toolbar">
+          <input class="detail-filter-input" id="addSongsSearchInput" placeholder="Search songs, artists, or folders..." value="${esc(runtime.addSongsSearch || '')}">
+          <button class="filter-pill ${addFilter === 'all' ? 'active' : ''}" data-add-songs-filter="all">All (${allCandidates.length})</button>
+          <button class="filter-pill ${addFilter === 'folder' ? 'active' : ''}" data-add-songs-filter="folder">Opened Folders</button>
+          <button class="filter-pill ${addFilter === 'local' ? 'active' : ''}" data-add-songs-filter="local">Added Files</button>
+          <button class="filter-pill ${addFilter === 'builtin' ? 'active' : ''}" data-add-songs-filter="builtin">Built-in</button>
+        </div>
+        ${filteredCandidates.slice(0, 24).map(t => {
+          const kind = trackSourceKind(t);
+          return `
           <div class="compact-track-row" data-track-id="${esc(t.id)}">
             <img src="${esc(t.cover)}" alt="" class="track-thumb">
             <div class="track-meta">
-              <div class="track-name">${esc(t.title)}${t.provider ? `<span class="provider-badge ${esc(t.provider)}">${t.provider === 'audius' ? 'Audius' : '30s'}</span>` : ''}</div>
-              <div class="track-sub">${esc(getArtist(t.artistId).name)} • ${esc(t.genre || '')}</div>
+              <div class="track-name">${esc(t.title)}<span class="source-badge ${kind === 'builtin' ? 'builtin' : ''}">${esc(trackSourceLabel(t))}</span></div>
+              <div class="track-sub">${esc(trackArtistName(t))} • ${esc(trackAlbumName(t))}</div>
             </div>
             <button class="outline-pill-btn" data-add-to-pl="${esc(pl.id)}" data-add-track="${esc(t.id)}">Add</button>
           </div>
-        `).join('') || '<p style="color:var(--text-secondary)">All available tracks are already in this playlist!</p>'}
+        `;
+        }).join('') || '<p style="color:var(--text-secondary)">No matching songs found — try another filter or click <strong>+ Add Audio Files</strong> above.</p>'}
       </div>
     `;
   }
@@ -1953,6 +2066,176 @@
     updatePlayerUI();
   }
 
+  const LYRICS_CACHE_KEY = 'noappmusic_lyrics_cache_v1';
+  const onlineLyricsCache = new Map(); // trackId -> { found, synced, source, lines, trackName, artistName, loading, error }
+  try {
+    const rawLyrics = localStorage.getItem(LYRICS_CACHE_KEY);
+    if (rawLyrics) {
+      const parsedLyrics = JSON.parse(rawLyrics);
+      Object.entries(parsedLyrics || {}).forEach(([k, v]) => {
+        if (v && Array.isArray(v.lines)) onlineLyricsCache.set(k, v);
+      });
+    }
+  } catch (e) {}
+  function persistLyricsCache() {
+    try {
+      const entries = Array.from(onlineLyricsCache.entries()).filter(([, v]) => v && v.found && Array.isArray(v.lines) && v.lines.length);
+      const trimmed = entries.slice(-50);
+      const obj = {};
+      trimmed.forEach(([k, v]) => { obj[k] = v; });
+      localStorage.setItem(LYRICS_CACHE_KEY, JSON.stringify(obj));
+    } catch (e) {}
+  }
+  function isPlaceholderLyrics(track) {
+    if (!track || !Array.isArray(track.lyrics) || !track.lyrics.length) return true;
+    if (track.lyrics.length === 1) {
+      const txt = String(track.lyrics[0].text || '');
+      if (txt.startsWith('♪ Playing from') || txt.startsWith('♪ Streaming directly') || txt === 'Instrumental') return true;
+    }
+    return false;
+  }
+  function getEffectiveLyrics(track) {
+    if (!track) return { lines: [], synced: false, source: 'none', loading: false, found: false };
+    const cached = onlineLyricsCache.get(track.id);
+    if (cached) {
+      if (cached.loading) return { lines: [], synced: false, source: '', loading: true, found: false };
+      if (cached.found && cached.lines && cached.lines.length) return cached;
+      return { lines: [], synced: false, source: 'none', loading: false, found: false, error: cached.error || '' };
+    }
+    if (!isPlaceholderLyrics(track)) {
+      return { lines: track.lyrics, synced: true, source: 'Built-in', loading: false, found: true };
+    }
+    return { lines: [], synced: false, source: '', loading: false, found: false };
+  }
+  async function fetchLyricsOnline(track, overrideTitle = '', overrideArtist = '', force = false) {
+    if (!track) return;
+    if (!runtime.isOnline) {
+      onlineLyricsCache.set(track.id, { found: false, synced: false, source: 'offline', lines: [], loading: false, error: 'You are offline — connect to search lyrics online.' });
+      if (runtime.rightPanelOpen && runtime.rightTab === 'lyrics' && runtime.currentTrackId === track.id) renderRightPanel();
+      return;
+    }
+    const existing = onlineLyricsCache.get(track.id);
+    if (!force && existing && (existing.loading || existing.found || existing.source === 'none')) return;
+
+    const searchTitle = (overrideTitle || track.title || '').trim();
+    const rawArtist = overrideArtist !== undefined && overrideArtist !== '' ? overrideArtist : (trackArtistName(track) || '');
+    const searchArtist = ['Local Artist', 'Unknown', 'Unknown Artist'].includes(rawArtist.trim()) ? '' : rawArtist.trim();
+    if (!searchTitle) return;
+
+    onlineLyricsCache.set(track.id, { found: false, synced: false, source: '', lines: [], loading: true });
+    if (runtime.rightPanelOpen && runtime.rightTab === 'lyrics' && runtime.currentTrackId === track.id) renderRightPanel();
+    if (runtime.fullscreenOpen && runtime.fsMode === 'lyrics' && runtime.currentTrackId === track.id) updateFullscreenMeta();
+
+    try {
+      const qs = new URLSearchParams({
+        title: searchTitle,
+        artist: searchArtist,
+        album: trackAlbumName(track) || '',
+        duration: String(Math.round(audio.track && audio.track.id === track.id ? audio.getDuration() : (track.duration || 0)))
+      });
+      const res = await fetch(`/api/lyrics?${qs.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        onlineLyricsCache.set(track.id, { found: false, synced: false, source: 'error', lines: [], loading: false, error: data.error || 'Could not fetch lyrics right now.' });
+      } else if (data.found && Array.isArray(data.lines) && data.lines.length) {
+        const record = {
+          found: true,
+          synced: !!data.synced,
+          source: data.source || 'Online',
+          trackName: data.trackName || searchTitle,
+          artistName: data.artistName || searchArtist,
+          lines: data.lines,
+          loading: false
+        };
+        onlineLyricsCache.set(track.id, record);
+        track.lyrics = data.lines;
+        persistLyricsCache();
+        if (force) toast(record.synced ? `Found synced lyrics (${record.source})` : `Found lyrics (${record.source})`, 'success');
+      } else {
+        onlineLyricsCache.set(track.id, { found: false, synced: false, source: 'none', lines: [], loading: false, error: `No lyrics found for "${searchTitle}". Try editing title & artist above.` });
+        if (force) toast(`No lyrics found for "${searchTitle}"`);
+      }
+    } catch (e) {
+      onlineLyricsCache.set(track.id, { found: false, synced: false, source: 'error', lines: [], loading: false, error: 'Could not reach lyrics service.' });
+    }
+
+    if (runtime.rightPanelOpen && runtime.rightTab === 'lyrics' && runtime.currentTrackId === track.id) renderRightPanel();
+    if (runtime.fullscreenOpen && runtime.fsMode === 'lyrics' && runtime.currentTrackId === track.id) updateFullscreenMeta();
+  }
+
+  function renderLyricsPanelMarkup(t) {
+    const info = getEffectiveLyrics(t);
+    const defaultArtist = ['Local Artist', 'Unknown', 'Unknown Artist'].includes(trackArtistName(t)) ? '' : trackArtistName(t);
+    const badgeText = info.loading
+      ? 'Searching…'
+      : info.found
+        ? (info.synced ? `Synced • ${info.source}` : `Plain • ${info.source}`)
+        : 'No lyrics';
+
+    const toolbar = `
+      <div class="lyrics-toolbar">
+        <span class="lyrics-badge ${info.synced ? 'synced' : ''}">${esc(badgeText)}</span>
+        <button type="button" class="folder-mini-btn" id="lyricsToggleSearchBtn">${runtime.lyricsSearchOpen ? 'Hide Search' : 'Search Lyrics'}</button>
+      </div>
+      ${runtime.lyricsSearchOpen ? `
+        <form class="lyrics-search-form" id="lyricsSearchForm">
+          <input class="detail-filter-input" id="lyricsSearchTitle" placeholder="Song title" value="${esc(t.title || '')}">
+          <input class="detail-filter-input" id="lyricsSearchArtist" placeholder="Artist (optional)" value="${esc(defaultArtist)}">
+          <button type="submit" class="folder-mini-btn play">Find</button>
+        </form>
+      ` : ''}
+    `;
+
+    if (info.loading) {
+      return `${toolbar}<div class="empty-state" style="padding:36px 12px"><h3>Searching lyrics…</h3><p>Looking up "${esc(t.title)}" online</p></div>`;
+    }
+    if (!info.lines || !info.lines.length) {
+      return `
+        ${toolbar}
+        <div class="empty-state" style="padding:32px 12px">
+          <h3>No lyrics yet</h3>
+          <p>${esc(info.error || 'Search online to load lyrics for this song.')}</p>
+          <button type="button" class="btn-primary" id="lyricsFetchNowBtn">Search Online Lyrics</button>
+        </div>
+      `;
+    }
+    return `
+      ${toolbar}
+      ${info.lines.map((line, i) =>
+        `<div class="lyrics-line" data-lyric-idx="${i}" data-lyric-time="${line.time}">${esc(line.text)}</div>`
+      ).join('')}
+    `;
+  }
+
+  function wireLyricsPanelEvents(t) {
+    const toggleBtn = $('lyricsToggleSearchBtn');
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', () => {
+        runtime.lyricsSearchOpen = !runtime.lyricsSearchOpen;
+        renderRightPanel();
+      });
+    }
+    const fetchBtn = $('lyricsFetchNowBtn');
+    if (fetchBtn) {
+      fetchBtn.addEventListener('click', () => {
+        fetchLyricsOnline(t, t.title, trackArtistName(t), true);
+      });
+    }
+    const form = $('lyricsSearchForm');
+    if (form) {
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        const qt = ($('lyricsSearchTitle')?.value || '').trim();
+        const qa = ($('lyricsSearchArtist')?.value || '').trim();
+        if (!qt) {
+          toast('Enter a song title to search lyrics', 'danger');
+          return;
+        }
+        fetchLyricsOnline(t, qt, qa, true);
+      });
+    }
+  }
+
   function renderRightPanel() {
     document.querySelectorAll('.right-tab').forEach(t => {
       t.classList.toggle('active', t.dataset.rtab === runtime.rightTab);
@@ -2041,14 +2324,12 @@
         `).join('') || '<p style="color:var(--text-secondary);font-size:12.5px">End of queue</p>'}
       `;
     } else if (runtime.rightTab === 'lyrics') {
-      const lyrics = t.lyrics || [];
-      if (!lyrics.length) {
-        rightPanelBody.innerHTML = `<div class="empty-state"><h3>No synced lyrics</h3><p>${t.localUrl ? 'Local audio file — enjoy the live Visualizer instead!' : 'Instrumental track'}</p></div>`;
-        return;
+      rightPanelBody.innerHTML = renderLyricsPanelMarkup(t);
+      wireLyricsPanelEvents(t);
+      const info = getEffectiveLyrics(t);
+      if (!info.found && !info.loading && !onlineLyricsCache.has(t.id) && runtime.isOnline) {
+        fetchLyricsOnline(t);
       }
-      rightPanelBody.innerHTML = lyrics.map((line, i) =>
-        `<div class="lyrics-line" data-lyric-idx="${i}" data-lyric-time="${line.time}">${esc(line.text)}</div>`
-      ).join('');
       runtime.activeLyricIdx = -1;
       syncLyricsHighlight(audio.getCurrentTime());
     } else if (runtime.rightTab === 'viz') {
@@ -2071,10 +2352,12 @@
 
   function syncLyricsHighlight(curSec) {
     const t = getTrack(runtime.currentTrackId);
-    if (!t || !t.lyrics || !t.lyrics.length) return;
+    const info = getEffectiveLyrics(t);
+    const lines = info.lines || [];
+    if (!t || !lines.length) return;
     let active = 0;
-    for (let i = 0; i < t.lyrics.length; i++) {
-      if (curSec >= t.lyrics[i].time) active = i;
+    for (let i = 0; i < lines.length; i++) {
+      if (curSec >= lines[i].time) active = i;
     }
     if (active === runtime.activeLyricIdx) return;
     runtime.activeLyricIdx = active;
@@ -2239,9 +2522,16 @@
     $('fsArtist').textContent = trackArtistName(t);
     $('fsBackdrop').style.background = `radial-gradient(circle at 30% 30%, ${t.color || state.accentColor}99, #080808 70%)`;
     const lv = $('fsLyricsView');
-    lv.innerHTML = (t.lyrics || []).map((line, i) =>
-      `<div class="lyrics-line" data-lyric-idx="${i}" data-lyric-time="${line.time}">${esc(line.text)}</div>`
-    ).join('') || '<div class="lyrics-line active">Instrumental</div>';
+    const info = getEffectiveLyrics(t);
+    if (info.loading) {
+      lv.innerHTML = '<div class="lyrics-line active">Searching lyrics online…</div>';
+    } else if (info.lines && info.lines.length) {
+      lv.innerHTML = info.lines.map((line, i) =>
+        `<div class="lyrics-line" data-lyric-idx="${i}" data-lyric-time="${line.time}">${esc(line.text)}</div>`
+      ).join('');
+    } else {
+      lv.innerHTML = `<div class="lyrics-line active">${esc(info.error || 'No lyrics found yet — open the Lyrics panel to search.')}</div>`;
+    }
     runtime.activeLyricIdx = -1;
     syncLyricsHighlight(audio.getCurrentTime());
     updatePlayerUI();
@@ -2254,6 +2544,11 @@
     $('fsLyricsView').classList.toggle('hidden', mode !== 'lyrics');
     $('fsVizControls').classList.toggle('hidden', mode !== 'viz');
     if (mode === 'lyrics') {
+      const t = getTrack(runtime.currentTrackId);
+      const info = getEffectiveLyrics(t);
+      if (t && !info.found && !info.loading && !onlineLyricsCache.has(t.id) && runtime.isOnline) {
+        fetchLyricsOnline(t);
+      }
       runtime.activeLyricIdx = -1;
       syncLyricsHighlight(audio.getCurrentTime());
     }
@@ -2262,19 +2557,25 @@
   // =========================================================================
   // Modals (Create/Edit Playlist, EQ, Shortcuts, Add-to-Playlist)
   // =========================================================================
-  function openModal(html) {
+  function openModal(html, opts = {}) {
+    modalDialog.classList.toggle('modal-wide', !!opts.wide);
     modalDialog.innerHTML = html;
     modalBackdrop.classList.remove('hidden');
     modalBackdrop.setAttribute('aria-hidden', 'false');
   }
   function closeModal() {
+    runtime.pendingPlaylistFileCallback = null;
+    modalDialog.classList.remove('modal-wide');
     modalBackdrop.classList.add('hidden');
     modalBackdrop.setAttribute('aria-hidden', 'true');
   }
 
-  function openPlaylistModal(existingId = null) {
+  function openPlaylistModal(existingId = null, initialTrackIds = []) {
     const existing = existingId ? getPlaylist(existingId) : null;
     let selectedSwatchIdx = 0;
+    const selectedIds = new Set(existing ? existing.trackIds : (Array.isArray(initialTrackIds) ? initialTrackIds.filter(Boolean) : []));
+    let pickerFilter = 'all';
+    let pickerQuery = '';
 
     openModal(`
       <div class="modal-header">
@@ -2293,15 +2594,111 @@
         <label>Cover Theme</label>
         <div class="swatch-grid">
           ${DATA.PLAYLIST_COLOR_SWATCHES.map((sw, i) => `
-            <button class="swatch-btn ${i === 0 ? 'active' : ''}" data-swatch-idx="${i}" style="background:linear-gradient(135deg,${sw.c1},${sw.c2})"></button>
+            <button type="button" class="swatch-btn ${i === 0 ? 'active' : ''}" data-swatch-idx="${i}" style="background:linear-gradient(135deg,${sw.c1},${sw.c2})"></button>
           `).join('')}
         </div>
       </div>
+      <div class="pl-picker-section">
+        <div class="pl-picker-head">
+          <label>Select songs from local files or opened folders</label>
+          <span class="pl-picker-count" id="plPickerCount">${selectedIds.size} selected</span>
+        </div>
+        <div class="pl-picker-toolbar">
+          <input class="form-input" id="plPickerSearch" placeholder="Search songs, artists, or folders…">
+          <button type="button" class="outline-pill-btn" id="plPickerAddFilesBtn">+ Add Audio Files</button>
+          <button type="button" class="folder-mini-btn" id="plPickerSelectAllBtn">Select all</button>
+          <button type="button" class="folder-mini-btn" id="plPickerClearBtn">Clear</button>
+        </div>
+        <div class="pl-picker-filters" id="plPickerFilters">
+          <button type="button" class="filter-pill active" data-pf="all">All</button>
+          <button type="button" class="filter-pill" data-pf="folder">Opened Folders</button>
+          <button type="button" class="filter-pill" data-pf="local">Added Files</button>
+          <button type="button" class="filter-pill" data-pf="builtin">Built-in</button>
+        </div>
+        <div class="pl-picker-list" id="plPickerList"></div>
+      </div>
       <div class="modal-actions">
         <button class="btn-secondary" id="modalCancelBtn">Cancel</button>
-        <button class="btn-primary" id="plSaveBtn">${existing ? 'Save' : 'Create'}</button>
+        <button class="btn-primary" id="plSaveBtn">${existing ? 'Save changes' : 'Create & Save'}</button>
       </div>
-    `);
+    `, { wide: true });
+
+    const getVisibleCandidates = () => {
+      const q = pickerQuery.trim().toLowerCase();
+      return allTracks().filter(t => {
+        const kind = trackSourceKind(t);
+        if (pickerFilter === 'folder' && kind !== 'folder') return false;
+        if (pickerFilter === 'local' && kind !== 'local') return false;
+        if (pickerFilter === 'builtin' && kind !== 'builtin') return false;
+        if (!q) return true;
+        return t.title.toLowerCase().includes(q)
+          || trackArtistName(t).toLowerCase().includes(q)
+          || trackAlbumName(t).toLowerCase().includes(q)
+          || (t.folderName || '').toLowerCase().includes(q);
+      });
+    };
+
+    const renderPickerList = () => {
+      const list = getVisibleCandidates();
+      const el = $('plPickerList');
+      const cntEl = $('plPickerCount');
+      if (cntEl) cntEl.textContent = `${selectedIds.size} selected`;
+      if (!el) return;
+      el.innerHTML = list.slice(0, 120).map(t => {
+        const checked = selectedIds.has(t.id);
+        const kind = trackSourceKind(t);
+        return `
+          <button type="button" class="pl-picker-row ${checked ? 'checked' : ''}" data-pick-track="${esc(t.id)}">
+            <span class="pl-picker-check">${checked ? '✓' : ''}</span>
+            <img src="${esc(t.cover)}" alt="" class="pl-picker-thumb">
+            <div class="pl-picker-meta">
+              <div class="pl-picker-title">${esc(t.title)}<span class="source-badge ${kind === 'builtin' ? 'builtin' : ''}">${esc(trackSourceLabel(t))}</span></div>
+              <div class="pl-picker-sub">${esc(trackArtistName(t))} • ${esc(trackAlbumName(t))}</div>
+            </div>
+          </button>
+        `;
+      }).join('') || '<div class="empty-state" style="padding:18px 8px"><p style="margin:0">No matching songs — try <strong>+ Add Audio Files</strong> or open a folder.</p></div>';
+
+      el.querySelectorAll('[data-pick-track]').forEach(row => {
+        row.addEventListener('click', () => {
+          const tid = row.dataset.pickTrack;
+          if (selectedIds.has(tid)) selectedIds.delete(tid);
+          else selectedIds.add(tid);
+          row.classList.toggle('checked', selectedIds.has(tid));
+          row.querySelector('.pl-picker-check').textContent = selectedIds.has(tid) ? '✓' : '';
+          if (cntEl) cntEl.textContent = `${selectedIds.size} selected`;
+        });
+      });
+    };
+
+    renderPickerList();
+
+    $('plPickerSearch').addEventListener('input', e => {
+      pickerQuery = e.target.value;
+      renderPickerList();
+    });
+    modalDialog.querySelectorAll('#plPickerFilters [data-pf]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pickerFilter = btn.dataset.pf;
+        modalDialog.querySelectorAll('#plPickerFilters [data-pf]').forEach(b => b.classList.toggle('active', b === btn));
+        renderPickerList();
+      });
+    });
+    $('plPickerSelectAllBtn').addEventListener('click', () => {
+      getVisibleCandidates().forEach(t => selectedIds.add(t.id));
+      renderPickerList();
+    });
+    $('plPickerClearBtn').addEventListener('click', () => {
+      selectedIds.clear();
+      renderPickerList();
+    });
+    $('plPickerAddFilesBtn').addEventListener('click', () => {
+      runtime.pendingPlaylistFileCallback = addedIds => {
+        addedIds.forEach(id => selectedIds.add(id));
+        renderPickerList();
+      };
+      $('playlistAudioFileInput').click();
+    });
 
     modalDialog.querySelectorAll('.swatch-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2318,15 +2715,21 @@
         toast('Please enter a playlist name', 'danger');
         return;
       }
+      const orderedIds = Array.from(selectedIds);
+      orderedIds.forEach(id => {
+        const tr = getTrack(id);
+        if (tr) rememberSavedTrack(tr);
+      });
       const sw = DATA.PLAYLIST_COLOR_SWATCHES[selectedSwatchIdx];
-      const cover = DATA.makeCover({ ...sw, title: name.slice(0, 14), subtitle: desc ? desc.slice(0, 16) : 'Playlist', seed: Math.floor(Math.random() * 900) + 100 });
+      const cover = DATA.makeCover({ ...sw, title: name.slice(0, 14), subtitle: desc ? desc.slice(0, 16) : `${orderedIds.length} songs`, seed: Math.floor(Math.random() * 900) + 100 });
       if (existing) {
         existing.name = name;
         existing.description = desc;
         existing.color = sw.c3;
         existing.cover = cover;
+        existing.trackIds = orderedIds;
         saveState();
-        toast('Playlist updated', 'success');
+        toast(`Saved "${name}" (${orderedIds.length} songs)`, 'success');
         navigate({ view: 'playlist', id: existing.id }, false);
       } else {
         const pl = {
@@ -2337,11 +2740,11 @@
           pinned: false,
           color: sw.c3,
           cover,
-          trackIds: []
+          trackIds: orderedIds
         };
         state.playlists.unshift(pl);
         saveState();
-        toast(`Created "${name}"`, 'success');
+        toast(`Created "${name}" with ${orderedIds.length} song${orderedIds.length === 1 ? '' : 's'}`, 'success');
         navigate({ view: 'playlist', id: pl.id });
       }
       renderLibrary();
@@ -2454,52 +2857,70 @@
     $('modalCancelBtn').addEventListener('click', closeModal);
   }
 
-  function openAddToPlaylistModal(trackId) {
-    const t = getTrack(trackId);
-    if (!t) return;
+  function openAddToPlaylistModal(trackOrIds) {
+    const ids = (Array.isArray(trackOrIds) ? trackOrIds : [trackOrIds]).filter(id => !!getTrack(id));
+    if (!ids.length) return;
+    const isMulti = ids.length > 1;
+    const singleTrack = isMulti ? null : getTrack(ids[0]);
+    const headerTitle = isMulti ? `Save ${ids.length} songs to playlist` : `Save "${singleTrack.title}" to playlist`;
+
     openModal(`
       <div class="modal-header">
-        <h2>Add "${esc(t.title)}" to playlist</h2>
+        <h2>${esc(headerTitle)}</h2>
         <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="pl-modal-quick-row" id="modalNewPlQuick">
+          <span style="font-size:18px;color:var(--accent);line-height:1">＋</span>
+          <span>New playlist${isMulti ? ` with these ${ids.length} songs` : ''}</span>
+        </button>
         ${state.playlists.map(pl => {
-          const has = pl.trackIds.includes(trackId);
+          const allIn = ids.every(id => pl.trackIds.includes(id));
+          const someIn = ids.some(id => pl.trackIds.includes(id));
           return `
             <button class="library-item" data-pick-pl="${esc(pl.id)}">
               <img src="${esc(pl.cover)}" alt="" class="library-item-cover">
               <div class="library-item-meta">
                 <div class="library-item-title">${esc(pl.name)}</div>
-                <div class="library-item-sub">${has ? 'Already added' : `${pl.trackIds.length} songs`}</div>
+                <div class="library-item-sub">${allIn ? 'Saved in playlist' : (someIn ? 'Some songs already added' : `${pl.trackIds.length} songs`)}</div>
               </div>
-              <span style="color:var(--accent);font-weight:700">${has ? '✓' : '+'}</span>
+              <span style="color:var(--accent);font-weight:800;font-size:16px">${allIn ? '✓' : '+'}</span>
             </button>
           `;
         }).join('')}
       </div>
       <div class="modal-actions">
-        <button class="btn-secondary" id="modalCancelBtn">Close</button>
-        <button class="btn-primary" id="modalNewPlQuick">+ New Playlist</button>
+        <button class="btn-primary" id="modalCancelBtn">Done</button>
       </div>
     `);
     modalDialog.querySelectorAll('[data-pick-pl]').forEach(btn => {
       btn.addEventListener('click', () => {
         const pl = getPlaylist(btn.dataset.pickPl);
         if (!pl) return;
-        if (!pl.trackIds.includes(trackId)) {
-          if (t.provider) rememberOnlineTrack(t);
-          pl.trackIds.push(trackId);
+        const allIn = ids.every(id => pl.trackIds.includes(id));
+        if (!isMulti && allIn) {
+          pl.trackIds = pl.trackIds.filter(id => id !== ids[0]);
           saveState();
-          toast(`Added to "${pl.name}"`, 'success');
+          toast(`Removed from "${pl.name}"`);
         } else {
-          toast(`Already in "${pl.name}"`);
+          let addedCount = 0;
+          ids.forEach(id => {
+            if (!pl.trackIds.includes(id)) {
+              const tr = getTrack(id);
+              if (tr) rememberSavedTrack(tr);
+              pl.trackIds.push(id);
+              addedCount++;
+            }
+          });
+          saveState();
+          toast(addedCount ? `Added ${addedCount} song${addedCount === 1 ? '' : 's'} to "${pl.name}"` : `Already in "${pl.name}"`, addedCount ? 'success' : '');
         }
         renderLibrary();
         if (currentRoute().view === 'playlist' && currentRoute().id === pl.id) renderMainView();
-        closeModal();
+        openAddToPlaylistModal(ids);
       });
     });
-    $('modalNewPlQuick').addEventListener('click', () => openPlaylistModal(null));
+    $('modalNewPlQuick').addEventListener('click', () => openPlaylistModal(null, ids));
     $('modalCloseBtn').addEventListener('click', closeModal);
     $('modalCancelBtn').addEventListener('click', closeModal);
   }
@@ -2591,6 +3012,7 @@
       <div class="menu-sep"></div>
       <button class="menu-item" data-cm="like">${liked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}</button>
       <button class="menu-item" data-cm="add-pl">Add to playlist…</button>
+      ${t.fileRef ? `<button class="menu-item" data-cm="save-r2">Save to Cloud</button>` : ''}
       ${playlistId ? `<button class="menu-item danger" data-cm="remove-pl">Remove from this playlist</button>` : ''}
       <div class="menu-sep"></div>
       <button class="menu-item" data-cm="lyrics">View lyrics</button>
@@ -2612,6 +3034,7 @@
         else if (act === 'queue') addToQueue(trackId, false);
         else if (act === 'like') toggleLike(trackId);
         else if (act === 'add-pl') openAddToPlaylistModal(trackId);
+        else if (act === 'save-r2' && t.fileRef) saveLocalTrackToR2(t);
         else if (act === 'remove-pl' && playlistId) {
           const pl = getPlaylist(playlistId);
           if (pl) {
@@ -2706,6 +3129,77 @@
       } catch (e) {}
     }
   };
+
+  // IndexedDB store for persisting local audio File blobs added to playlists or liked
+  const LOCAL_TRACK_DB_NAME = 'noappmusic_local_tracks_v1';
+  const LOCAL_TRACK_STORE_NAME = 'tracks';
+  const LocalTrackStore = {
+    _open() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('IndexedDB unavailable'));
+          return;
+        }
+        const req = indexedDB.open(LOCAL_TRACK_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(LOCAL_TRACK_STORE_NAME)) {
+            db.createObjectStore(LOCAL_TRACK_STORE_NAME, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async getAll() {
+      try {
+        const db = await this._open();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(LOCAL_TRACK_STORE_NAME, 'readonly');
+          const req = tx.objectStore(LOCAL_TRACK_STORE_NAME).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        return [];
+      }
+    },
+    async put(record) {
+      try {
+        const db = await this._open();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(LOCAL_TRACK_STORE_NAME, 'readwrite');
+          tx.objectStore(LOCAL_TRACK_STORE_NAME).put(record);
+          tx.oncomplete = resolve;
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) {}
+    }
+  };
+
+  async function restoreSavedLocalTracks() {
+    const records = await LocalTrackStore.getAll();
+    if (!records.length) return;
+    let restored = 0;
+    records.forEach(rec => {
+      if (!rec || !rec.id || !rec.file) return;
+      if (localTracks.some(t => t.id === rec.id)) return;
+      const meta = savedLocalTrackMap.get(rec.id);
+      if (!meta) return;
+      const url = URL.createObjectURL(rec.file);
+      const entry = Object.assign({}, meta, {
+        localUrl: url,
+        fileRef: rec.file,
+        isSavedLocal: true
+      });
+      localTracks.push(entry);
+      restored++;
+    });
+    if (restored > 0) {
+      renderLibrary();
+      if (['local', 'playlist', 'liked'].includes(currentRoute().view)) renderMainView();
+    }
+  }
 
   function makeFolderCover(name, seedOffset = 0) {
     let hash = 0;
@@ -2825,6 +3319,7 @@
       cover,
       type: 'track',
       localUrl: url,
+      fileRef: file,
       lyrics: [{ time: 0, text: `♪ Playing from ${folder ? folder.name : 'Local Files'} — open Visualizer for live spectrum! ♪` }]
     };
     scheduleDurationProbe(entry);
@@ -3143,24 +3638,46 @@
     }
   }
 
-  function importLocalFiles(fileList) {
+  function upsertLooseLocalFiles(fileList) {
     const files = Array.from(fileList || []).filter(isAudioFile);
-    if (!files.length) {
+    if (!files.length) return [];
+    const selectedIds = [];
+    files.forEach(file => {
+      const key = `${file.name}|${file.size}|${file.lastModified || 0}`;
+      const existing = localTracks.find(t => !t.folderId && t.fileKey === key);
+      if (existing) {
+        if (!existing.fileRef) existing.fileRef = file;
+        selectedIds.push(existing.id);
+      } else {
+        const entry = createLocalTrackEntry(file, file.name, null);
+        localTracks.unshift(entry);
+        selectedIds.push(entry.id);
+      }
+    });
+    return selectedIds;
+  }
+
+  function importLocalFiles(fileList) {
+    const selectedIds = upsertLooseLocalFiles(fileList);
+    if (!selectedIds.length) {
       toast('No supported audio files found', 'danger');
       return;
     }
-    let firstId = null;
-    files.forEach(file => {
-      const entry = createLocalTrackEntry(file, file.name, null);
-      localTracks.push(entry);
-      if (!firstId) firstId = entry.id;
-    });
+    const firstId = selectedIds[0];
+    const firstTrack = getTrack(firstId);
     renderLibrary();
-    toast(`Imported ${files.length} local audio file${files.length > 1 ? 's' : ''}`, 'success');
-    if (firstId) {
-      loadTrackById(firstId, { contextTrackIds: localTracks.map(t => t.id), contextName: 'Local Files', autoplay: true });
-      navigate({ view: 'local' });
-    }
+    toast(
+      selectedIds.length === 1
+        ? `Playing "${firstTrack ? firstTrack.title : 'selected file'}"`
+        : `Playing ${selectedIds.length} selected audio files`,
+      'success'
+    );
+    loadTrackById(firstId, {
+      contextTrackIds: selectedIds,
+      contextName: selectedIds.length === 1 ? (firstTrack ? firstTrack.title : 'Selected File') : 'Selected Files',
+      autoplay: true
+    });
+    navigate({ view: 'local' });
   }
 
   // Recursive drag-and-drop directory reader (supports webkitGetAsEntry + readEntries batching)
@@ -3812,7 +4329,7 @@
       updateOfflineStatusUI();
       return;
     }
-    navigator.serviceWorker.register('./sw.js')
+    navigator.serviceWorker.register('/sw.js')
       .then(reg => {
         runtime.swRegistration = reg;
         runtime.swState = 'ready';
@@ -3867,14 +4384,97 @@
     if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
   }
 
-  // Export JSON helper
-  function downloadJson(filename, data) {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  // Deduplicated cloud upload helper (SHA-256 checked before uploading bytes to R2)
+  async function saveLocalTrackToR2(track) {
+    if (!track || !track.fileRef) {
+      toast('Select a local audio file first to save to Cloud', 'danger');
+      return;
+    }
+    try {
+      toast(`Checking cloud for "${track.title}"…`);
+      const buf = await track.fileRef.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      const sha256 = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      const checkRes = await fetch('/api/cloud/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sha256,
+          title: track.title,
+          artistName: trackArtistName(track),
+          albumName: trackAlbumName(track)
+        })
+      });
+      const checkData = await checkRes.json().catch(() => ({}));
+      if (!checkRes.ok) {
+        toast(checkData.error || 'Please log in first to save songs to Cloud', 'danger');
+        return;
+      }
+      if (checkData.exists) {
+        toast(`"${track.title}" is already saved — linked to your library!`, 'success');
+        return;
+      }
+      const fd = new FormData();
+      fd.append('file', track.fileRef);
+      fd.append('title', track.title);
+      fd.append('artistName', trackArtistName(track));
+      fd.append('albumName', trackAlbumName(track));
+      fd.append('duration', String(Math.round(track.duration || 180)));
+      const upRes = await fetch('/api/cloud/upload', { method: 'POST', body: fd });
+      const upData = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || !upData.ok) {
+        toast(upData.error || 'Could not upload song', 'danger');
+        return;
+      }
+      toast(
+        upData.deduplicated
+          ? `"${track.title}" linked to your library!`
+          : `Saved "${track.title}" to your cloud library!`,
+        'success'
+      );
+    } catch (e) {
+      toast('Cloud upload failed — please log in and try again', 'danger');
+    }
+  }
+
+  // Export helpers (JSON & M3U playlist files)
+  function downloadTextFile(filename, text, mime = 'text/plain;charset=utf-8') {
+    const blob = new Blob([text], { type: mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 500);
+  }
+  function downloadJson(filename, data) {
+    downloadTextFile(filename, JSON.stringify(data, null, 2), 'application/json');
+  }
+  function safeSlug(name) {
+    return String(name || 'playlist').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'playlist';
+  }
+  function exportPlaylistJson(pl) {
+    const tracks = pl.trackIds.map(getTrack).filter(Boolean).map(t => t.provider ? t : serializeTrackMeta(t));
+    const payload = {
+      name: pl.name,
+      description: pl.description || '',
+      color: pl.color || '#1ed760',
+      exportedAt: new Date().toISOString(),
+      trackIds: pl.trackIds.slice(),
+      tracks
+    };
+    downloadJson(`${safeSlug(pl.name)}.json`, payload);
+  }
+  function exportPlaylistM3u(pl) {
+    const lines = ['#EXTM3U', `#PLAYLIST:${pl.name}`];
+    pl.trackIds.map(getTrack).filter(Boolean).forEach(t => {
+      const dur = Math.round(t.duration || -1);
+      lines.push(`#EXTINF:${dur},${trackArtistName(t)} - ${t.title}`);
+      if (t.isStreamed && t.localUrl) lines.push(t.localUrl);
+      else if (t.provider && t.streamUrl) lines.push(t.streamUrl);
+      else if (t.relativePath) lines.push(t.relativePath);
+      else lines.push(`${trackArtistName(t)} - ${t.title}`);
+    });
+    downloadTextFile(`${safeSlug(pl.name)}.m3u`, lines.join('\n') + '\n', 'audio/x-mpegurl;charset=utf-8');
   }
 
   // =========================================================================
@@ -4030,6 +4630,21 @@
     importLocalFiles(e.target.files);
     e.target.value = '';
   });
+  $('playlistAudioFileInput').addEventListener('change', e => {
+    const addedIds = upsertLooseLocalFiles(e.target.files);
+    e.target.value = '';
+    if (!addedIds.length) {
+      runtime.pendingPlaylistFileCallback = null;
+      toast('No supported audio files found', 'danger');
+      return;
+    }
+    const cb = runtime.pendingPlaylistFileCallback;
+    runtime.pendingPlaylistFileCallback = null;
+    if (typeof cb === 'function') {
+      cb(addedIds);
+      toast(`Selected ${addedIds.length} audio file${addedIds.length === 1 ? '' : 's'}`, 'success');
+    }
+  });
   $('themeToggleBtn').addEventListener('click', toggleTheme);
   $('shortcutsTopBtn').addEventListener('click', openShortcutsModal);
 
@@ -4073,6 +4688,15 @@
       try {
         const data = JSON.parse(reader.result);
         if (data && data.name && Array.isArray(data.trackIds)) {
+          if (Array.isArray(data.tracks)) {
+            data.tracks.forEach(tr => {
+              if (!tr || !tr.id) return;
+              if (tr.provider) rememberOnlineTrack(tr);
+              else if (tr.isSavedLocal || tr.folderId || tr.genre === 'Local') {
+                savedLocalTrackMap.set(tr.id, tr);
+              }
+            });
+          }
           const pl = {
             id: uid('pl'),
             name: String(data.name),
@@ -4087,7 +4711,7 @@
           saveState();
           renderLibrary();
           navigate({ view: 'playlist', id: pl.id });
-          toast(`Imported "${pl.name}"`, 'success');
+          toast(`Imported "${pl.name}" (${pl.trackIds.length} songs)`, 'success');
         } else {
           toast('Invalid playlist JSON format', 'danger');
         }
@@ -4545,12 +5169,62 @@
     }
     const editPl = e.target.closest('[data-edit-pl]');
     if (editPl) { openPlaylistModal(editPl.dataset.editPl); return; }
+    const saveAsPlBtn = e.target.closest('[data-save-as-playlist]');
+    if (saveAsPlBtn) {
+      const r = currentRoute();
+      const folder = r.folderId ? getFolder(r.folderId) : null;
+      const base = folder ? folder.trackIds.map(getTrack).filter(Boolean) : localTracks;
+      const ids = (runtime.activeSubfolder === '__all__'
+        ? base
+        : (runtime.activeSubfolder === '__added__' ? base.filter(t => !t.folderId) : base.filter(t => t.subfolder === runtime.activeSubfolder))
+      ).map(t => t.id);
+      openPlaylistModal(null, ids);
+      return;
+    }
+    const plAddFiles = e.target.closest('[data-pl-add-files]');
+    if (plAddFiles) {
+      const plId = plAddFiles.dataset.plAddFiles;
+      runtime.pendingPlaylistFileCallback = addedIds => {
+        const pl = getPlaylist(plId);
+        if (!pl) return;
+        let addedCount = 0;
+        addedIds.forEach(id => {
+          const tr = getTrack(id);
+          if (tr) rememberSavedTrack(tr);
+          if (!pl.trackIds.includes(id)) {
+            pl.trackIds.push(id);
+            addedCount++;
+          }
+        });
+        saveState();
+        renderLibrary();
+        renderMainView();
+        toast(addedCount ? `Added ${addedCount} audio file${addedCount === 1 ? '' : 's'} to "${pl.name}"` : 'Already in playlist', addedCount ? 'success' : '');
+      };
+      $('playlistAudioFileInput').click();
+      return;
+    }
+    const addSongsFilterBtn = e.target.closest('[data-add-songs-filter]');
+    if (addSongsFilterBtn) {
+      runtime.addSongsFilter = addSongsFilterBtn.dataset.addSongsFilter;
+      renderMainView();
+      return;
+    }
     const expPl = e.target.closest('[data-export-pl]');
     if (expPl) {
       const pl = getPlaylist(expPl.dataset.exportPl);
       if (pl) {
-        downloadJson(`${pl.name.toLowerCase().replace(/\s+/g, '-')}.json`, pl);
-        toast(`Exported "${pl.name}"`, 'success');
+        exportPlaylistJson(pl);
+        toast(`Saved "${pl.name}.json"`, 'success');
+      }
+      return;
+    }
+    const expM3u = e.target.closest('[data-export-m3u]');
+    if (expM3u) {
+      const pl = getPlaylist(expM3u.dataset.exportM3u);
+      if (pl) {
+        exportPlaylistM3u(pl);
+        toast(`Saved "${pl.name}.m3u"`, 'success');
       }
       return;
     }
@@ -4589,7 +5263,7 @@
       const tid = addToPl.dataset.addTrack;
       if (pl && !pl.trackIds.includes(tid)) {
         const addedT = getTrack(tid);
-        if (addedT && addedT.provider) rememberOnlineTrack(addedT);
+        if (addedT) rememberSavedTrack(addedT);
         pl.trackIds.push(tid);
         saveState();
         renderLibrary();
@@ -4734,6 +5408,15 @@
       const pos = e.target.selectionStart;
       renderMainView();
       const nf = $('detailFilterInput');
+      if (nf) {
+        nf.focus();
+        nf.setSelectionRange(pos, pos);
+      }
+    } else if (e.target.id === 'addSongsSearchInput') {
+      runtime.addSongsSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderMainView();
+      const nf = $('addSongsSearchInput');
       if (nf) {
         nf.focus();
         nf.setSelectionRange(pos, pos);
@@ -4937,6 +5620,7 @@
   renderLibrary();
   renderMainView();
   updateHistoryButtons();
+  restoreSavedLocalTracks();
   probeLocalServer();
   registerServiceWorker();
 })();

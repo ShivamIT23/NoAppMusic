@@ -1,31 +1,27 @@
 /* ==========================================================================
-   NoAppMusic — Offline App Shell Service Worker
-   Caches the player UI & assets so NoAppMusic launches and plays local
+   NoAppMusic — Offline App Shell Service Worker (Next.js)
+   Caches the player shell & assets so NoAppMusic launches and plays local
    folders completely offline with zero network connection.
    ========================================================================== */
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-shell-v7';
+const CACHE_NAME = 'noappmusic-next-v4';
 const APP_SHELL = [
-  './',
-  './index.html',
-  './style.css',
-  './body.css',
-  './footer.css',
-  './data.js',
-  './audio.js',
-  './script.js',
-  './manifest.webmanifest',
-  './favicon.ico',
-  './image/logo.svg',
-  './image/logo.png',
-  './image/icon-192.png',
-  './image/icon-512.png',
-  './image/apple-touch-icon.png',
-  './image/favicon-32x32.png',
-  './image/favicon-16x16.png',
-  './image/img1.jpg'
+  '/',
+  '/manifest.webmanifest',
+  '/favicon.ico',
+  '/engine/data.js',
+  '/engine/audio.js',
+  '/engine/script.js',
+  '/image/logo.svg',
+  '/image/logo.png',
+  '/image/icon-192.png',
+  '/image/icon-512.png',
+  '/image/apple-touch-icon.png',
+  '/image/favicon-32x32.png',
+  '/image/favicon-16x16.png',
+  '/image/img1.jpg'
 ];
 
 self.addEventListener('install', event => {
@@ -88,24 +84,23 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/health') return;
 
-  // Navigation requests: network-first so local server mode meta tag stays fresh,
-  // falling back immediately to cached index.html when offline.
+  // Navigation requests: network-first with cached shell fallback offline
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then(res => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then(cache => cache.put('./index.html', copy)).catch(() => {});
+            caches.open(CACHE_NAME).then(cache => cache.put('/', copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match('./index.html').then(hit => hit || caches.match('./')))
+        .catch(() => caches.match('/').then(hit => hit || caches.match('/')))
     );
     return;
   }
 
-  // Static app shell assets: stale-while-revalidate for instant offline startup
+  // Static assets: stale-while-revalidate
   event.respondWith(
     caches.match(req).then(cached => {
       const networkFetch = fetch(req)
