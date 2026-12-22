@@ -4742,6 +4742,35 @@
     renderLibrary();
   });
 
+  // Mobile Sidebar Drawer helpers
+  function openMobileSidebar() {
+    sidebar.classList.add('mobile-open');
+    const bd = $('sidebarBackdrop');
+    if (bd) {
+      bd.classList.remove('hidden');
+      bd.setAttribute('aria-hidden', 'false');
+    }
+  }
+  function closeMobileSidebar() {
+    sidebar.classList.remove('mobile-open');
+    const bd = $('sidebarBackdrop');
+    if (bd) {
+      bd.classList.add('hidden');
+      bd.setAttribute('aria-hidden', 'true');
+    }
+  }
+  const mobSbBtn = $('mobileSidebarToggleBtn');
+  if (mobSbBtn) {
+    mobSbBtn.addEventListener('click', () => {
+      if (sidebar.classList.contains('mobile-open')) closeMobileSidebar();
+      else openMobileSidebar();
+    });
+  }
+  const closeMobSbBtn = $('closeMobileSidebarBtn');
+  if (closeMobSbBtn) closeMobSbBtn.addEventListener('click', closeMobileSidebar);
+  const sbBackdrop = $('sidebarBackdrop');
+  if (sbBackdrop) sbBackdrop.addEventListener('click', closeMobileSidebar);
+
   libraryList.addEventListener('click', e => {
     const item = e.target.closest('.library-item');
     if (!item) return;
@@ -4751,6 +4780,7 @@
     else if (type === 'local') navigate({ view: 'local' });
     else if (type === 'folder') navigate({ view: 'local', folderId: id });
     else navigate({ view: type, id });
+    closeMobileSidebar();
   });
 
   // Player Bar Controls
@@ -5561,6 +5591,7 @@
     }
     if (e.key === 'Escape') {
       closeModal();
+      closeMobileSidebar();
       hideOverlays();
       if (runtime.fullscreenOpen) closeFullscreen();
       return;

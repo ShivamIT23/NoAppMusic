@@ -92,8 +92,8 @@
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .brand-btn {
@@ -123,7 +123,13 @@
 
 .history-nav {
   display: flex;
+  align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+}
+.history-nav > span {
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 .circle-icon-btn {
@@ -147,8 +153,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
-  max-width: 540px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 520px;
 }
 
 .home-pill-btn {
@@ -163,7 +170,8 @@
 }
 
 .search-bar-wrap {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 44px;
   display: flex;
   align-items: center;
@@ -219,7 +227,8 @@
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .pill-ghost-btn {
@@ -1227,6 +1236,9 @@
 [data-theme="light"] .lib-sort-select option {
   background: #ffffff;
   color: #111111;
+}
+[data-theme="light"] .sidebar-backdrop {
+  background: rgba(15, 23, 42, 0.34);
 }
 [data-theme="light"] .library-item.active {
   background: rgba(0, 0, 0, 0.08);

@@ -15,6 +15,7 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import CloudAccountControls from '@/components/CloudAccountControls';
+import HeaderOverflowMenu from '@/components/HeaderOverflowMenu';
 
 interface NoAppMusicClientProps {
   serverMode: 'local' | 'proxy';
@@ -111,6 +112,15 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
       <div id="app" className="app-shell">
         <header className="topbar select-none" role="banner">
           <div className="topbar-left flex items-center gap-3">
+            <button
+              type="button"
+              className="icon-btn mobile-sidebar-trigger"
+              id="mobileSidebarToggleBtn"
+              title="Open Your Library sidebar"
+              aria-label="Open Your Library sidebar"
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+            </button>
             <button className="brand-btn" id="brandBtn" title="NoAppMusic Home" aria-label="NoAppMusic Home">
               <img src="/image/logo.svg" alt="NoAppMusic" className="brand-logo" />
               <span className="brand-name">NoAppMusic</span>
@@ -187,11 +197,13 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
               </button>
             </Tooltip>
             <CloudAccountControls />
+            <HeaderOverflowMenu />
           </div>
         </header>
 
         {/* Main 3-Pane Workspace */}
         <div className="workspace" id="workspace">
+          <div id="sidebarBackdrop" className="sidebar-backdrop hidden" aria-hidden="true"></div>
           <aside className="sidebar" id="sidebar" aria-label="Your Library">
             <div className="sidebar-header">
               <button className="library-toggle-btn" id="collapseSidebarBtn" title="Collapse / Expand Your Library">
@@ -207,6 +219,9 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
                 </button>
                 <button className="icon-btn sidebar-label" id="importPlaylistBtn" title="Import playlist JSON" aria-label="Import playlist">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </button>
+                <button className="icon-btn mobile-sidebar-close" id="closeMobileSidebarBtn" title="Close sidebar" aria-label="Close sidebar">
+                  <CloseRoundedIcon sx={{ fontSize: 19 }} />
                 </button>
               </div>
             </div>
