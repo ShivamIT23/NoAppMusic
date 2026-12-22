@@ -1,0 +1,13 @@
+# Local user folder config (contains personal file paths)
+local-folders.json
+
+# Node / environment
+node_modules/
+.env
+.env.*
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
