@@ -395,7 +395,7 @@
 }
 .footer-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  grid-template-columns: repeat(5, minmax(110px, 1fr));
   gap: 24px;
   margin-bottom: 28px;
 }
@@ -434,7 +434,18 @@
 .footer-legal {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+}
+.footer-credit-link {
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--transition);
+}
+.footer-credit-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
 }
 
 /* Mobile Bottom Nav (Hidden on Desktop) */
@@ -444,6 +455,9 @@
 
 /* Responsive Breakpoints */
 @media (max-width: 1120px) {
+  .footer-grid {
+    grid-template-columns: repeat(3, minmax(120px, 1fr));
+  }
   .hide-md {
     display: none !important;
   }

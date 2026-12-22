@@ -4545,6 +4545,13 @@
         openModal(`
           <div class="modal-header"><h2>About Collab Spotify Clone</h2><button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button></div>
           <p style="color:var(--text-secondary);line-height:1.6">A full-featured Spotify Web Player clone crafted in pure HTML5, CSS3, and JavaScript with zero build step. Includes a live multi-track Web Audio API synthesizer, local MP3/WAV/OGG/FLAC playback, 5-band Graphic EQ, 4-mode Canvas Visualizer, synced karaoke lyrics, playlist CRUD with drag-and-drop reordering, sleep timer, playback speed, and Listening Stats.</p>
+          <p style="margin-top:14px;color:#fff;font-size:13.5px;font-weight:600">Made by <a href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Shivam Gupta</a> · <a href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">OpnixLabs</a></p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+            <a class="filter-pill" href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none">opnixlabs.com</a>
+            <a class="filter-pill" href="https://opnixlabs.in" target="_blank" rel="noopener noreferrer" style="text-decoration:none">opnixlabs.in</a>
+            <a class="filter-pill" href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer" style="text-decoration:none">shivam-gupta.in</a>
+            <a class="filter-pill" href="https://truehook.opnixlabs.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none">truehook.opnixlabs.com</a>
+          </div>
           <div class="modal-actions"><button class="btn-primary" id="modalCancelBtn">Awesome!</button></div>
         `);
         $('modalCloseBtn').addEventListener('click', closeModal);

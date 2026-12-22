@@ -53,3 +53,12 @@ In cloud proxy mode, all local filesystem endpoints (`/api/browse`, `/api/pick-f
   node server.js
   ```
   Then open `http://127.0.0.1:5173`.
+
+## Made by
+
+**Made by [Shivam Gupta](https://shivam-gupta.in) · [OpnixLabs](https://opnixlabs.com)**
+
+- [opnixlabs.com](https://opnixlabs.com)
+- [opnixlabs.in](https://opnixlabs.in)
+- [shivam-gupta.in](https://shivam-gupta.in)
+- [truehook.opnixlabs.com](https://truehook.opnixlabs.com)
