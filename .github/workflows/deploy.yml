@@ -27,7 +27,7 @@ jobs:
       - name: Stage public web files
         run: |
           mkdir -p _site
-          cp index.html style.css body.css footer.css data.js audio.js script.js sw.js manifest.webmanifest favicon.ico .nojekyll _site/
+          cp index.html style.css body.css footer.css data.js audio.js script.js sw.js manifest.webmanifest favicon.ico robots.txt sitemap.xml llms.txt llms-full.txt .nojekyll _site/
           cp -r image _site/
 
       - name: Setup Pages

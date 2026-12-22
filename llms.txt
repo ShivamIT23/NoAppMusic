@@ -1,0 +1,42 @@
+# NoAppMusic
+
+> Local-first, offline-ready web music player at https://noappmusic.online. Play audio files straight from your own folders in the browser with zero uploads, no app installation, and no login or account required.
+
+Built with pure HTML5, CSS3, JavaScript, and the Web Audio API by Shivam Gupta (OpnixLabs). Everything stays on your device: playlists, likes, listening stats, and theme preferences are persisted locally in your browser.
+
+## Key Features
+
+- Zero-upload local folder & file playback (scans subfolders recursively and supports drag-and-drop)
+- No login, no sign-up, and no account required
+- Works offline via a Service Worker (`sw.js`) and installable PWA manifest (`manifest.webmanifest`)
+- Black (dark) and white (light) theme toggle plus customizable accent theme colors
+- 5-band graphic equalizer with presets and real-time loudness normalization
+- 4-mode canvas audio visualizer (Bars, Mirror Wave, Radial, Orbital)
+- Fullscreen Now Playing view with artwork, synced lyrics, and live visualizer
+- Playlists with drag-and-drop reordering, JSON import/export, queue controls, shuffle, repeat, playback speed, and sleep timer
+- Local listening insights ("Your Mini Wrapped") tracked privately in the browser
+- Optional online music discovery (Audius full-length streams & iTunes 30-second previews when online)
+- Optional local Node.js server (`node server.js`) for direct disk streaming with HTTP Range seeking
+
+## Supported Audio Formats
+
+MP3, WAV, OGG, OPUS, M4A, MP4 audio, FLAC, AAC, WebM audio, and WMA (actual playback depends on browser codec support).
+
+## Resources
+
+- [NoAppMusic Web App](https://noappmusic.online/): Launch the player directly in your browser
+- [Extended LLM Documentation](https://noappmusic.online/llms-full.txt): Detailed feature breakdown, keyboard shortcuts, privacy notes, and FAQs
+- [Sitemap](https://noappmusic.online/sitemap.xml): Canonical site URL map
+- [Robots Policy](https://noappmusic.online/robots.txt): Crawler and AI agent access rules
+- [Source Code (GitHub)](https://github.com/ShivamIT23/Collab_Spotify_Project): Public repository and self-hosting guide
+
+## Privacy & Local Playback
+
+NoAppMusic does not upload user audio files to a server and does not require any user account. Local folders opened in the browser are played directly on-device via Object URLs (or File System Access handles where supported) or streamed locally from `127.0.0.1` when running the optional `server.js` helper.
+
+## Author & Related Links
+
+- [Shivam Gupta](https://shivam-gupta.in): Creator of NoAppMusic
+- [OpnixLabs](https://opnixlabs.com): Publisher organization
+- [OpnixLabs India](https://opnixlabs.in): Regional site
+- [TrueHook by OpnixLabs](https://truehook.opnixlabs.com): Related web application

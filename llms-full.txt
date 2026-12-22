@@ -1,0 +1,93 @@
+# NoAppMusic — Full Documentation for LLMs & Search Engines
+
+Canonical URL: https://noappmusic.online/
+Short guide: https://noappmusic.online/llms.txt
+Source code: https://github.com/ShivamIT23/Collab_Spotify_Project
+Author: Shivam Gupta (https://shivam-gupta.in)
+Publisher: OpnixLabs (https://opnixlabs.com)
+
+## Overview
+
+NoAppMusic is a free, local-first, offline-capable web music player that runs directly in modern web browsers at https://noappmusic.online/. It lets listeners open entire music folders from their computer or drag and drop audio files to play immediately — with zero file uploads, no desktop app installation, and no login or account required.
+
+## Privacy & Architecture
+
+- **No Login / No Accounts**: Open the website and play immediately. There is no sign-up, login, password, or cloud profile.
+- **Zero Uploads**: Local audio files are never uploaded to external servers. In browser/static mode they play locally via browser APIs. In optional local server mode (`node server.js` bound to `127.0.0.1:5173`), files stream straight from the local disk using HTTP Range requests for instant seeking.
+- **Local Persistence**: Playlists, Liked Songs, followed artists, saved albums, playback preferences, theme choice (black/white), accent color, EQ gains, and listening statistics are stored locally in browser `localStorage` (`noappmusic_state_v1`). Users can export/import playlists or back up all local state as JSON.
+- **Offline-First PWA**: A Service Worker (`sw.js`) caches the application shell and assets so the player launches and plays local music even without an internet connection.
+
+## Complete Feature List
+
+1. **Local Music Folders & Drag-and-Drop**: Open folders, recursively scan subfolders, filter by subfolder, reconnect saved folder handles where supported, and drag-and-drop individual files or folders anywhere on the window.
+2. **Audio Processing & 5-Band Equalizer**: Built-in Web Audio API engine with a 5-band graphic equalizer, presets, reset-to-flat, and real-time loudness normalization compressor.
+3. **4-Mode Canvas Audio Visualizer**: Live frequency and waveform visualization in both the right side panel and fullscreen mode (Bars, Mirror Wave, Radial, and Orbital particles).
+4. **Fullscreen Now Playing**: Switch between Artwork, Synced Lyrics (click any line to seek), and Visualizer views.
+5. **Library & Playlist Management**: Create, edit, pin, duplicate, delete, reorder (drag-and-drop), filter, import, and export playlists as JSON. Manage Liked Songs and recently played tracks.
+6. **Playback Controls**: Play/pause, previous/next, seek bar with hover tooltip, shuffle, repeat (off / all / one), queue ("Play next" / "Add to queue"), playback speed selector, mute/volume control, and sleep timer (including end-of-track).
+7. **Appearance & Themes**: Toggle between Black (dark) and White (light) themes from the top bar or Settings, plus 6 accent colors that dynamically update buttons, toggles, pills, highlights, and banners across the UI.
+8. **Listening Insights ("Your Mini Wrapped")**: Local listening time, liked song count, playlist count, top genres bar chart, and most played tracks.
+9. **Optional Online Discovery**: When online, users can optionally search and stream free full-length tracks from Audius or 30-second previews from iTunes. When offline, the app continues working seamlessly with local folders and built-in synthesized mixes.
+10. **Built-in Offline Synth Mixes**: Procedural Web Audio synthesizer tracks allow instant playback testing before any local folders are added.
+
+## Supported Audio Formats
+
+- MP3 (`.mp3`)
+- WAV (`.wav`)
+- OGG (`.ogg`)
+- OPUS (`.opus`)
+- M4A / MP4 audio (`.m4a`, `.mp4`)
+- FLAC (`.flac`)
+- AAC (`.aac`)
+- WebM audio (`.webm`)
+- WMA (`.wma`, subject to browser decoder support)
+
+## Keyboard Shortcuts
+
+- `Space`: Play / Pause
+- `Arrow Left` / `Arrow Right`: Seek -5s / +5s
+- `Arrow Up` / `Arrow Down`: Volume +5% / -5%
+- `Shift + Arrow Left` / `Shift + Arrow Right`: Previous / Next track
+- `M`: Mute / Unmute
+- `S`: Toggle Shuffle
+- `R`: Cycle Repeat mode
+- `L`: Like current song
+- `Q`: Toggle Queue panel
+- `Y`: Toggle Lyrics panel
+- `V`: Toggle Visualizer panel
+- `E`: Open Equalizer modal
+- `F`: Toggle Fullscreen player
+- `Ctrl + K` / `Cmd + K`: Focus Search
+- `?`: Open Keyboard Shortcuts guide
+- `Esc`: Close modal / overlay
+
+## Frequently Asked Questions
+
+### Does NoAppMusic upload my MP3 or FLAC files?
+No. All local playback happens directly on your device with zero uploads.
+
+### Do I need to create an account or log in?
+No. NoAppMusic has no login, sign-up, or account requirement.
+
+### Does NoAppMusic work offline?
+Yes. Once loaded once over HTTP/HTTPS, the Service Worker (`sw.js`) caches the app shell so NoAppMusic opens and plays your local music folders offline.
+
+### How can I stream music directly from my hard drive with instant seeking?
+Run the optional zero-dependency local server with `node server.js` (or `start-player.bat` on Windows) and open `http://127.0.0.1:5173`. It serves local folders via HTTP Range requests without copying or uploading files.
+
+### Can I switch between dark and light mode?
+Yes. Use the sun/moon button in the top bar or the Appearance switch inside Offline & Settings to toggle between Black (dark) and White (light) themes, and choose from 6 accent colors.
+
+## Deployment & Licensing Info
+
+- Live URL: https://noappmusic.online/
+- Static hosting compatible with GitHub Pages, Cloudflare Pages, Netlify, and Vercel.
+- Optional cloud proxy mode (`HOST=0.0.0.0 CLOUD_MODE=true node server.js`) disables all local disk endpoints and blocks non-public files (`server.js`, `local-folders.json`, `start-player.bat`, `package.json`, `README.md`, dotfiles).
+
+## Related Links
+
+- Creator: Shivam Gupta — https://shivam-gupta.in
+- Publisher: OpnixLabs — https://opnixlabs.com
+- OpnixLabs India: https://opnixlabs.in
+- TrueHook by OpnixLabs: https://truehook.opnixlabs.com
+- GitHub Repository: https://github.com/ShivamIT23/Collab_Spotify_Project

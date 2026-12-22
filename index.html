@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="NoAppMusic — Play music straight from your local folders offline with zero uploads. Includes 5-band EQ, audio visualizer, playlists, synced lyrics, and optional online discovery.">
+  <meta name="description" content="NoAppMusic — Free local &amp; offline web music player at noappmusic.online. Play MP3, FLAC, WAV, M4A &amp; OGG straight from your folders with zero uploads, no login required, 5-band EQ, visualizer, playlists, and synced lyrics.">
+  <meta name="keywords" content="NoAppMusic, local music player, offline music player, web music player, browser mp3 player, flac web player, no upload music player, equalizer, audio visualizer, no login music player">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="author" content="Shivam Gupta — OpnixLabs">
   <meta name="application-name" content="NoAppMusic">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,44 +13,95 @@
   <meta name="apple-mobile-web-app-title" content="NoAppMusic">
   <meta name="theme-color" content="#121212">
   <meta name="noappmusic-server-mode" content="">
+  <link rel="canonical" href="https://noappmusic.online/">
+  <link rel="alternate" type="text/plain" title="LLMs.txt" href="https://noappmusic.online/llms.txt">
   <meta property="og:title" content="NoAppMusic — Local &amp; Offline Music Player">
-  <meta property="og:description" content="Play your local music folders offline with zero uploads, shape sound with a 5-band equalizer, and visualize live audio right in your browser.">
+  <meta property="og:description" content="Play your local music folders offline with zero uploads and no login required. Shape sound with a 5-band equalizer and visualize live audio right in your browser.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="image/logo.png">
+  <meta property="og:url" content="https://noappmusic.online/">
+  <meta property="og:site_name" content="NoAppMusic">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="https://noappmusic.online/image/logo.png">
+  <meta property="og:image:alt" content="NoAppMusic — Local &amp; Offline Music Player logo">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NoAppMusic — Local &amp; Offline Music Player">
+  <meta name="twitter:description" content="Play your local music folders offline with zero uploads and no login required. Includes 5-band EQ, audio visualizer, playlists, and synced lyrics.">
+  <meta name="twitter:image" content="https://noappmusic.online/image/logo.png">
+  <meta name="twitter:image:alt" content="NoAppMusic — Local &amp; Offline Music Player logo">
+  <meta name="twitter:url" content="https://noappmusic.online/">
   <link rel="me" href="https://shivam-gupta.in">
   <link rel="me" href="https://opnixlabs.com">
   <link rel="me" href="https://opnixlabs.in">
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "NoAppMusic",
-      "applicationCategory": "MultimediaApplication",
-      "operatingSystem": "Web",
-      "author": {
-        "@type": "Person",
-        "name": "Shivam Gupta",
-        "url": "https://shivam-gupta.in",
-        "sameAs": [
-          "https://opnixlabs.com",
-          "https://opnixlabs.in",
-          "https://github.com/ShivamIT23"
-        ]
-      },
-      "publisher": {
-        "@type": "Organization",
-        "name": "OpnixLabs",
-        "url": "https://opnixlabs.com",
-        "sameAs": [
-          "https://opnixlabs.in",
-          "https://truehook.opnixlabs.com"
-        ]
-      },
-      "isRelatedTo": [
-        { "@type": "WebSite", "name": "OpnixLabs", "url": "https://opnixlabs.com" },
-        { "@type": "WebSite", "name": "OpnixLabs India", "url": "https://opnixlabs.in" },
-        { "@type": "WebSite", "name": "Shivam Gupta", "url": "https://shivam-gupta.in" },
-        { "@type": "WebApplication", "name": "TrueHook by OpnixLabs", "url": "https://truehook.opnixlabs.com" }
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://noappmusic.online/#website",
+          "url": "https://noappmusic.online/",
+          "name": "NoAppMusic",
+          "description": "Free local-first, offline-ready web music player with zero uploads and no login required.",
+          "inLanguage": "en",
+          "publisher": {
+            "@type": "Organization",
+            "name": "OpnixLabs",
+            "url": "https://opnixlabs.com"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://noappmusic.online/#app",
+          "name": "NoAppMusic",
+          "url": "https://noappmusic.online/",
+          "image": "https://noappmusic.online/image/logo.png",
+          "description": "Play music straight from your local folders offline with zero uploads and no login required. Includes 5-band EQ, 4-mode audio visualizer, playlists, synced lyrics, black/white & accent themes, and optional online discovery.",
+          "applicationCategory": "MultimediaApplication",
+          "operatingSystem": "Web",
+          "browserRequirements": "Requires HTML5 and Web Audio API",
+          "isAccessibleForFree": true,
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          },
+          "featureList": [
+            "Zero-upload local folder and file playback",
+            "No login or account required",
+            "Offline-ready Progressive Web App (Service Worker)",
+            "5-band graphic equalizer and loudness normalization",
+            "4-mode live canvas audio visualizer",
+            "Synced lyrics and fullscreen Now Playing mode",
+            "Playlists with drag-and-drop reordering and JSON backup",
+            "Black and white themes with customizable accent colors",
+            "Optional online music discovery via Audius and iTunes"
+          ],
+          "author": {
+            "@type": "Person",
+            "name": "Shivam Gupta",
+            "url": "https://shivam-gupta.in",
+            "sameAs": [
+              "https://opnixlabs.com",
+              "https://opnixlabs.in",
+              "https://github.com/ShivamIT23"
+            ]
+          },
+          "publisher": {
+            "@type": "Organization",
+            "name": "OpnixLabs",
+            "url": "https://opnixlabs.com",
+            "sameAs": [
+              "https://opnixlabs.in",
+              "https://truehook.opnixlabs.com"
+            ]
+          },
+          "isRelatedTo": [
+            { "@type": "WebSite", "name": "OpnixLabs", "url": "https://opnixlabs.com" },
+            { "@type": "WebSite", "name": "OpnixLabs India", "url": "https://opnixlabs.in" },
+            { "@type": "WebSite", "name": "Shivam Gupta", "url": "https://shivam-gupta.in" },
+            { "@type": "WebApplication", "name": "TrueHook by OpnixLabs", "url": "https://truehook.opnixlabs.com" }
+          ]
+        }
       ]
     }
   </script>
