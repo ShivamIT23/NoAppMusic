@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     { ok: true },
     {
       headers: {
-        'Set-Cookie': buildClearSessionCookieHeader(),
+        'Set-Cookie': buildClearSessionCookieHeader(req),
         'Cache-Control': 'no-store'
       }
     }

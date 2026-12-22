@@ -70,7 +70,7 @@ export async function POST(req: Request) {
       {
         status: 201,
         headers: {
-          'Set-Cookie': buildSessionCookieHeader(token),
+          'Set-Cookie': buildSessionCookieHeader(token, undefined, req),
           'Cache-Control': 'no-store'
         }
       }

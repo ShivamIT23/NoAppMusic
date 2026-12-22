@@ -22,6 +22,7 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded';
+import CloudAccountControls from '@/components/CloudAccountControls';
 
 interface PricingPlan {
   id: string;
@@ -36,19 +37,27 @@ interface PricingPlan {
   isPopular: boolean;
 }
 
+interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+interface SessionEntitlements {
+  plan: PricingPlan;
+  storageUsedBytes: number;
+  playlistCount: number;
+  currentPeriodEnd: number | null;
+}
+
 interface SessionData {
-  user: { id: string; name: string; email: string } | null;
-  entitlements: {
-    plan: PricingPlan;
-    storageUsedBytes: number;
-    playlistCount: number;
-    currentPeriodEnd: number | null;
-  } | null;
+  user: SessionUser | null;
+  entitlements: SessionEntitlements | null;
 }
 
 function formatPrice(cents: number, currency: string): string {
   const cur = (currency || 'USD').toUpperCase();
-  const symbol = cur === 'INR' ? '₹' : cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : cur === 'USD' ? '$' : `${cur} `;
+  const symbol = cur === 'INR' ? '₹ ' : cur === 'EUR' ? '€ ' : cur === 'GBP' ? '£ ' : cur === 'USD' ? '$ ' : `${cur} `;
   if (cents === 0) return `${symbol}0`;
   const amount = (cents / 100).toFixed(2).replace(/\.00$/, '');
   return `${symbol}${amount}`;
@@ -85,14 +94,21 @@ function formatBytes(bytes: number): string {
 
 export default function PricingClient({
   initialPlans,
-  d1Configured
+  d1Configured,
+  initialUser = null,
+  initialEntitlements = null
 }: {
   initialPlans: PricingPlan[];
   initialSource?: 'd1' | 'default';
   d1Configured: boolean;
+  initialUser?: SessionUser | null;
+  initialEntitlements?: SessionEntitlements | null;
 }) {
   const [plans, setPlans] = useState<PricingPlan[]>(initialPlans);
-  const [session, setSession] = useState<SessionData>({ user: null, entitlements: null });
+  const [session, setSession] = useState<SessionData>({
+    user: initialUser,
+    entitlements: initialEntitlements
+  });
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [isLight, setIsLight] = useState<boolean>(false);
   const [toast, setToast] = useState<{ open: boolean; msg: string; severity: 'success' | 'error' | 'info' }>({
@@ -115,21 +131,23 @@ export default function PricingClient({
       const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
       parsed.theme = nextLight ? 'light' : 'dark';
       localStorage.setItem('noappmusic_state_v1', JSON.stringify(parsed));
-    } catch {}
+    } catch { }
   };
 
   const refresh = useCallback(async () => {
     try {
       const [meRes, prRes] = await Promise.all([
-        fetch('/api/auth/me', { cache: 'no-store' }),
+        fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' }),
         fetch('/api/pricing', { cache: 'no-store' })
       ]);
       const meData = (await meRes.json()) as SessionData;
-      setSession(meData);
+      if (meRes.ok) {
+        setSession({ user: meData.user || null, entitlements: meData.entitlements || null });
+      }
       const prData = (await prRes.json()) as { ok?: boolean; plans?: PricingPlan[] };
       if (prData.ok && Array.isArray(prData.plans)) setPlans(prData.plans);
     } catch {
-      // Keep initial SSR plans
+      // Keep current session/plans state
     }
   }, []);
 
@@ -137,22 +155,50 @@ export default function PricingClient({
     void refresh();
   }, [refresh]);
 
+  // Keep /pricing live-synced whenever the user logs in, signs up, or logs out in the header modal
+  useEffect(() => {
+    const onAuthChanged = () => {
+      void refresh();
+    };
+    window.addEventListener('noappmusic:auth-changed', onAuthChanged);
+    return () => window.removeEventListener('noappmusic:auth-changed', onAuthChanged);
+  }, [refresh]);
+
+  const openLoginModal = () => {
+    window.dispatchEvent(new CustomEvent('noappmusic:open-auth', { detail: { tab: 'login' } }));
+  };
+
   const handleSubscribe = async (plan: PricingPlan) => {
-    if (!session.user) {
-      setToast({
-        open: true,
-        msg: 'Please log in from the player header first to choose a plan.',
-        severity: 'info'
-      });
+    // Check live session if client state is empty (prevents stale state race)
+    let activeUser = session.user;
+    if (!activeUser) {
+      try {
+        const meRes = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+        const meData = (await meRes.json()) as SessionData;
+        if (meRes.ok && meData.user) {
+          activeUser = meData.user;
+          setSession({ user: meData.user, entitlements: meData.entitlements || null });
+        }
+      } catch { }
+    }
+
+    if (!activeUser) {
+      openLoginModal();
       return;
     }
+
     setLoadingPlan(plan.id);
     try {
       const res = await fetch('/api/subscriptions/checkout', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ planId: plan.id })
       });
+      if (res.status === 401) {
+        openLoginModal();
+        return;
+      }
       const data = (await res.json()) as { ok?: boolean; error?: string; payment?: { planName: string } };
       if (!res.ok || !data.ok) {
         setToast({ open: true, msg: data.error || 'Could not activate plan', severity: 'error' });
@@ -164,6 +210,7 @@ export default function PricingClient({
         severity: 'success'
       });
       await refresh();
+      window.dispatchEvent(new CustomEvent('noappmusic:auth-changed'));
     } catch {
       setToast({ open: true, msg: 'Checkout request failed', severity: 'error' });
     } finally {
@@ -183,31 +230,50 @@ export default function PricingClient({
         width: '100%',
         overflowY: 'auto',
         bgcolor: 'background.default',
-        color: 'text.primary',
-        py: { xs: 4, md: 6 }
+        color: 'text.primary'
       }}
     >
-      <Container maxWidth="lg">
-        {/* Top Bar */}
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 5 }}>
+      {/* Persistent Top Header matching main app */}
+      <header
+        className="topbar select-none"
+        role="banner"
+        style={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 50,
+          background: 'var(--bg-black)',
+          borderBottom: '1px solid var(--bg-tint)'
+        }}
+      >
+        <div className="topbar-left flex items-center gap-3">
+          <Link href="/" className="brand-btn" aria-label="NoAppMusic Home" style={{ textDecoration: 'none' }}>
+            <img src="/image/logo.svg" alt="NoAppMusic" className="brand-logo" />
+            <span className="brand-name">NoAppMusic</span>
+          </Link>
+        </div>
+
+        <div className="topbar-right flex items-center gap-2">
           <Button
             component={Link}
             href="/"
             variant="outlined"
             color="inherit"
-            startIcon={<ArrowBackRoundedIcon />}
-            sx={{ borderColor: 'divider' }}
+            size="small"
+            startIcon={<ArrowBackRoundedIcon fontSize="small" />}
+            sx={{ borderColor: 'divider', px: 2, py: 0.7, fontSize: 13 }}
           >
             Back to Player
           </Button>
-
           <Tooltip title={isLight ? 'Switch to dark theme' : 'Switch to light theme'}>
-            <IconButton onClick={toggleTheme} color="inherit" sx={{ border: 1, borderColor: 'divider' }}>
+            <IconButton onClick={toggleTheme} color="inherit" size="small" sx={{ border: 1, borderColor: 'divider' }}>
               {isLight ? <DarkModeRoundedIcon fontSize="small" /> : <LightModeRoundedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-        </Stack>
+          <CloudAccountControls hidePricingLink />
+        </div>
+      </header>
 
+      <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
         {/* Hero */}
         <Stack spacing={1.75} sx={{ alignItems: 'center', textAlign: 'center', mb: 6 }}>
           <Typography variant="h3" sx={{ fontWeight: 900, letterSpacing: '-0.03em', fontSize: { xs: 32, md: 48 } }}>

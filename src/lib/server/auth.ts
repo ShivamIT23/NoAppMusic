@@ -137,8 +137,20 @@ export async function getSessionUser(req?: Request): Promise<AuthUser | null> {
   };
 }
 
-export function buildSessionCookieHeader(token: string, maxAgeSec = SESSION_TTL_MS / 1000): string {
-  const isProd = process.env.NODE_ENV === 'production';
+export function isHttpsRequest(req?: Request): boolean {
+  if (!req) return process.env.VERCEL === '1';
+  const proto = (req.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  if (proto === 'https') return true;
+  if (proto === 'http') return false;
+  return req.url.startsWith('https://');
+}
+
+export function buildSessionCookieHeader(
+  token: string,
+  maxAgeSec = SESSION_TTL_MS / 1000,
+  req?: Request
+): string {
+  const isSecure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
@@ -146,12 +158,12 @@ export function buildSessionCookieHeader(token: string, maxAgeSec = SESSION_TTL_
     'SameSite=Lax',
     `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`
   ];
-  if (isProd) parts.push('Secure');
+  if (isSecure) parts.push('Secure');
   return parts.join('; ');
 }
 
-export function buildClearSessionCookieHeader(): string {
-  return buildSessionCookieHeader('', 0);
+export function buildClearSessionCookieHeader(req?: Request): string {
+  return buildSessionCookieHeader('', 0, req);
 }
 
 export async function getUserEntitlements(userId: string): Promise<UserEntitlements> {

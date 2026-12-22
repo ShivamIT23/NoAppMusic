@@ -70,7 +70,7 @@ async function computeSha256Hex(file: File): Promise<string> {
     .join('');
 }
 
-export default function CloudAccountControls() {
+export default function CloudAccountControls({ hidePricingLink = false }: { hidePricingLink?: boolean } = {}) {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [entitlements, setEntitlements] = useState<Entitlements | null>(null);
   const [d1Ready, setD1Ready] = useState<boolean>(false);
@@ -101,7 +101,7 @@ export default function CloudAccountControls() {
 
   const refreshSession = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      const res = await fetch('/api/auth/me', { cache: 'no-store', credentials: 'same-origin' });
       const data = (await res.json()) as {
         ok?: boolean;
         user?: UserInfo | null;
@@ -121,6 +121,25 @@ export default function CloudAccountControls() {
 
   useEffect(() => {
     void refreshSession();
+  }, [refreshSession]);
+
+  useEffect(() => {
+    const onOpenAuth = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: 'login' | 'signup' }>).detail;
+      setAuthTab(detail?.tab === 'signup' ? 'signup' : 'login');
+      setAuthError('');
+      setShowPassword(false);
+      setAuthOpen(true);
+    };
+    const onAuthChanged = () => {
+      void refreshSession();
+    };
+    window.addEventListener('noappmusic:open-auth', onOpenAuth);
+    window.addEventListener('noappmusic:auth-changed', onAuthChanged);
+    return () => {
+      window.removeEventListener('noappmusic:open-auth', onOpenAuth);
+      window.removeEventListener('noappmusic:auth-changed', onAuthChanged);
+    };
   }, [refreshSession]);
 
   const handleAuthSubmit = async (e: FormEvent) => {
@@ -151,6 +170,7 @@ export default function CloudAccountControls() {
       setName('');
       setPassword('');
       setShowPassword(false);
+      window.dispatchEvent(new CustomEvent('noappmusic:auth-changed', { detail: { user: data.user || null } }));
       notify(
         authTab === 'signup'
           ? `Account created — welcome, ${data.user?.name}!`
@@ -169,6 +189,7 @@ export default function CloudAccountControls() {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
     setEntitlements(null);
+    window.dispatchEvent(new CustomEvent('noappmusic:auth-changed', { detail: { user: null } }));
     notify('Logged out — local music continues working offline.', 'info');
   };
 
@@ -272,12 +293,14 @@ export default function CloudAccountControls() {
         }}
       />
 
-      <Tooltip title="Plans & Cloud Storage" arrow>
-        <Link href="/pricing" className="pill-ghost-btn hide-md" style={{ textDecoration: 'none' }}>
-          <WorkspacePremiumRoundedIcon sx={{ fontSize: 16 }} />
-          <span>Pricing</span>
-        </Link>
-      </Tooltip>
+      {!hidePricingLink && (
+        <Tooltip title="Plans & Cloud Storage" arrow>
+          <Link href="/pricing" className="pill-ghost-btn hide-md" style={{ textDecoration: 'none' }}>
+            <WorkspacePremiumRoundedIcon sx={{ fontSize: 16 }} />
+            <span>Pricing</span>
+          </Link>
+        </Tooltip>
+      )}
 
       {loading ? (
         <CircularProgress size={18} sx={{ mx: 0.75 }} />
