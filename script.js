@@ -1,6 +1,6 @@
 /* ==========================================================================
-   Spotify Clone — Application State, Router, Views, Player & Interactions
-   Zero dependencies; full localStorage persistence; real Web Audio playback
+   NoAppMusic — Local-First Offline Web Music Player
+   Zero dependencies; full localStorage/IndexedDB persistence; offline SW
    ========================================================================== */
 
 (function () {
@@ -8,7 +8,8 @@
 
   const DATA = window.SPOTIFY_DATA;
   const AUDIO_MOD = window.SPOTIFY_AUDIO;
-  const STORAGE_KEY = 'spotify_clone_state_v1';
+  const STORAGE_KEY = 'noappmusic_state_v1';
+  const LEGACY_STORAGE_KEY = 'spotify_clone_state_v1';
 
   // Inline SVG icons helper
   const ICONS = {
@@ -99,7 +100,7 @@
 
   function loadState() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return getDefaultState();
       const parsed = JSON.parse(raw);
       return Object.assign(getDefaultState(), parsed, {
@@ -134,7 +135,10 @@
     userQueue: [], // Priority "Up Next" track IDs
     historyStack: [{ view: 'home' }],
     historyPos: 0,
-    homeFilter: 'all', // 'all' | 'music' | 'podcasts'
+    homeFilter: 'all', // 'all' | 'folders' | 'local' | 'online' | 'podcasts'
+    isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+    swState: 'idle', // 'idle' | 'ready' | 'error' | 'unsupported'
+    swRegistration: null,
     searchQuery: '',
     rightPanelOpen: false,
     rightTab: 'now', // 'now' | 'queue' | 'lyrics' | 'viz'
@@ -303,11 +307,34 @@
       const m = btn.dataset.mnav;
       btn.classList.toggle('active',
         (m === 'home' && r.view === 'home') ||
+        (m === 'local' && r.view === 'local') ||
         (m === 'search' && r.view === 'search') ||
-        (m === 'library' && r.view === 'library') ||
-        (m === 'liked' && r.view === 'liked')
+        (m === 'library' && r.view === 'library')
       );
     });
+  }
+
+  function updateOfflineStatusUI() {
+    const pill = $('offlineStatusPill');
+    const label = $('offlineStatusLabel');
+    if (!pill || !label) return;
+    pill.classList.remove('is-offline', 'is-local', 'is-ready');
+    if (runtime.serverMode) {
+      pill.classList.add('is-local');
+      label.textContent = runtime.isOnline ? 'Local Disk' : 'Offline • Disk';
+      pill.title = 'Direct disk streaming via local server — zero uploads, works offline';
+    } else if (!runtime.isOnline) {
+      pill.classList.add('is-offline');
+      label.textContent = 'Offline Mode';
+      pill.title = 'You are offline — local folders & built-in mixes continue playing';
+    } else if (runtime.swState === 'ready') {
+      pill.classList.add('is-ready');
+      label.textContent = 'Offline Ready';
+      pill.title = 'App shell cached for offline playback — open local folders anytime';
+    } else {
+      label.textContent = 'Local Mode';
+      pill.title = 'Play music directly from local folders with zero uploads';
+    }
   }
 
   function setAmbient(color) {
@@ -566,7 +593,7 @@
       $('durationLabel').textContent = formatTime(audio.track && audio.track.id === t.id ? audio.getDuration() : t.duration);
       const liked = state.likedIds.includes(t.id);
       $('playerLikeBtn').classList.toggle('liked', liked);
-      document.title = (audio.isPlaying ? '▶ ' : '') + `${t.title} • ${arName} — Spotify`;
+      document.title = (audio.isPlaying ? '▶ ' : '') + `${t.title} • ${arName} — NoAppMusic`;
     }
 
     $('playIcon').classList.toggle('hidden', audio.isPlaying);
@@ -642,7 +669,38 @@
     const curRoute = currentRoute();
     const items = [];
 
-      if (state.libraryFilter === 'all' || state.libraryFilter === 'playlists') {
+    if (state.libraryFilter === 'all' || state.libraryFilter === 'folders') {
+      const localCatCover = DATA.CATEGORIES.find(c => c.id === 'Local').cover;
+      items.push({
+        type: 'local',
+        id: 'local',
+        title: 'Local Folders',
+        sub: localFolders.length
+          ? `${localFolders.length} folder${localFolders.length > 1 ? 's' : ''} • ${localTracks.length} songs`
+          : (localTracks.length ? `Library • ${localTracks.length} tracks` : 'Open computer folder'),
+        creator: 'Device',
+        cover: localCatCover,
+        pinned: true,
+        active: curRoute.view === 'local' && !curRoute.folderId
+      });
+      localFolders.forEach(f => {
+        const subText = f.needsPermission
+          ? 'Folder • Click to reconnect'
+          : `Folder • ${f.trackIds.length} song${f.trackIds.length === 1 ? '' : 's'}`;
+        items.push({
+          type: 'folder',
+          id: f.id,
+          title: f.name,
+          sub: subText,
+          creator: 'Device',
+          cover: f.cover || localCatCover,
+          pinned: false,
+          active: curRoute.view === 'local' && curRoute.folderId === f.id
+        });
+      });
+    }
+
+    if (state.libraryFilter === 'all' || state.libraryFilter === 'playlists') {
       items.push({
         type: 'liked',
         id: 'liked',
@@ -663,37 +721,6 @@
           cover: pl.cover,
           pinned: !!pl.pinned,
           active: curRoute.view === 'playlist' && curRoute.id === pl.id
-        });
-      });
-    }
-
-    if (state.libraryFilter === 'all' || state.libraryFilter === 'folders') {
-      const localCatCover = DATA.CATEGORIES.find(c => c.id === 'Local').cover;
-      items.push({
-        type: 'local',
-        id: 'local',
-        title: 'Local Files',
-        sub: localFolders.length
-          ? `${localFolders.length} folder${localFolders.length > 1 ? 's' : ''} • ${localTracks.length} songs`
-          : (localTracks.length ? `Library • ${localTracks.length} tracks` : 'Open computer folder'),
-        creator: 'Device',
-        cover: localCatCover,
-        pinned: false,
-        active: curRoute.view === 'local' && !curRoute.folderId
-      });
-      localFolders.forEach(f => {
-        const subText = f.needsPermission
-          ? 'Folder • Click to reconnect'
-          : `Folder • ${f.trackIds.length} song${f.trackIds.length === 1 ? '' : 's'}`;
-        items.push({
-          type: 'folder',
-          id: f.id,
-          title: f.name,
-          sub: subText,
-          creator: 'Device',
-          cover: f.cover || localCatCover,
-          pinned: false,
-          active: curRoute.view === 'local' && curRoute.folderId === f.id
         });
       });
     }
@@ -886,20 +913,85 @@
 
   function renderHomeView() {
     setAmbient(state.accentColor);
+    const localCatCover = DATA.CATEGORIES.find(c => c.id === 'Local').cover;
     const pills = `
       <div class="home-top-pills">
-        <button class="filter-pill ${runtime.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">All</button>
-        <button class="filter-pill ${runtime.homeFilter === 'music' ? 'active' : ''}" data-home-filter="music">Music</button>
-        <button class="filter-pill ${runtime.homeFilter === 'podcasts' ? 'active' : ''}" data-home-filter="podcasts">Podcasts</button>
+        <button class="filter-pill ${runtime.homeFilter === 'all' ? 'active' : ''}" data-home-filter="all">Local &amp; Offline</button>
+        <button class="filter-pill ${runtime.homeFilter === 'folders' ? 'active' : ''}" data-home-filter="folders">Folders (${localFolders.length})</button>
+        <button class="filter-pill ${runtime.homeFilter === 'local' ? 'active' : ''}" data-home-filter="local">All Songs (${localTracks.length})</button>
+        <button class="filter-pill ${runtime.homeFilter === 'online' ? 'active' : ''}" data-home-filter="online">Online Discovery</button>
         <button class="filter-pill" data-open-type="wrapped" data-open-id="wrapped">Your Stats</button>
       </div>
     `;
 
-    // Quick Access 6 cards
+    const modeBadge = runtime.serverMode
+      ? '<span class="local-hero-eyebrow">Direct Disk Streaming • Zero Upload</span>'
+      : (!runtime.isOnline
+        ? '<span class="local-hero-eyebrow offline">Offline Mode Active</span>'
+        : (runtime.swState === 'ready'
+          ? '<span class="local-hero-eyebrow">Offline Ready • Works Without Internet</span>'
+          : '<span class="local-hero-eyebrow">100% Local • Zero Uploads</span>'));
+
+    const heroHtml = `
+      <section class="local-hero-card">
+        <div class="local-hero-left">
+          <div class="local-hero-badge-row">
+            ${modeBadge}
+          </div>
+          <h2>Play your local music folders. Anytime, offline.</h2>
+          <p>${runtime.serverMode
+            ? 'Connected to your local NoAppMusic server. Stream songs directly from your hard drive with instant seeking, 5-band EQ, and live visualizer — nothing is ever uploaded.'
+            : 'Open any folder on your computer or drag &amp; drop audio files anywhere onto this window. Songs stay on your device, play offline, and run through the live 5-band EQ &amp; visualizer.'
+          }</p>
+          <div class="local-hero-actions">
+            <button class="btn-primary" id="localOpenFolderBtn">${localFolders.length ? '+ Open Another Folder' : 'Open Music Folder'}</button>
+            <button class="btn-secondary" id="localViewUploadBtn">+ Add Audio Files</button>
+            ${localTracks.length
+              ? `<button class="outline-pill-btn" data-quick-play-type="local" data-quick-play-id="local">Play All Local (${localTracks.length})</button>`
+              : ''
+            }
+            ${runtime.serverMode
+              ? `<button class="outline-pill-btn" id="localBrowsePathBtn">Browse Path…</button>`
+              : ''
+            }
+          </div>
+        </div>
+        <div class="local-hero-right">
+          <div class="local-hero-stats">
+            <div class="local-mini-stat">
+              <strong>${localFolders.length}</strong>
+              <span>Folder${localFolders.length === 1 ? '' : 's'}</span>
+            </div>
+            <div class="local-mini-stat">
+              <strong>${localTracks.length}</strong>
+              <span>Local Song${localTracks.length === 1 ? '' : 's'}</span>
+            </div>
+          </div>
+          <div class="format-chips" aria-label="Supported audio formats">
+            <span class="format-chip">MP3</span>
+            <span class="format-chip">FLAC</span>
+            <span class="format-chip">WAV</span>
+            <span class="format-chip">M4A</span>
+            <span class="format-chip">OGG</span>
+            <span class="format-chip">AAC</span>
+            <span class="format-chip">OPUS</span>
+          </div>
+        </div>
+      </section>
+    `;
+
+    // Quick Access Grid prioritizes Local Files, Liked Songs, Connected Folders, then built-in mixes
     const quickItems = [
+      { type: 'local', id: 'local', title: localTracks.length ? `Local Files (${localTracks.length})` : 'Local Folders', cover: localCatCover, color: '#15803d' },
       { type: 'liked', id: 'liked', title: 'Liked Songs', cover: DATA.LIKED_COVER, color: '#450af5' },
-      ...state.playlists.slice(0, 5).map(p => ({ type: 'playlist', id: p.id, title: p.name, cover: p.cover, color: p.color }))
+      ...localFolders.slice(0, 4).map(f => ({ type: 'folder', id: f.id, title: f.name, cover: f.cover || localCatCover, color: '#15803d' }))
     ];
+    if (quickItems.length < 6) {
+      const fillCount = 6 - quickItems.length;
+      state.playlists.slice(0, fillCount).forEach(p => {
+        quickItems.push({ type: 'playlist', id: p.id, title: p.name, cover: p.cover, color: p.color });
+      });
+    }
     const quickHtml = `
       <div class="quick-grid">
         ${quickItems.map(q => `
@@ -913,48 +1005,153 @@
     `;
 
     let bodyHtml = '';
-    if (runtime.homeFilter === 'podcasts') {
-      const pods = DATA.TRACKS.filter(t => t.type === 'podcast');
-      bodyHtml = `
+    if (runtime.homeFilter === 'folders') {
+      bodyHtml = localFolders.length ? `
         <section class="section-block">
-          <div class="section-head"><h2>Featured Audio Episodes</h2></div>
+          <div class="section-head">
+            <h2>Connected Local Folders (${localFolders.length})</h2>
+            <button data-nav-view="local">Manage hub</button>
+          </div>
+          <div class="folder-grid">
+            ${localFolders.map(f => renderFolderCardHtml(f, null)).join('')}
+          </div>
+        </section>
+      ` : `
+        <div class="local-dropzone">
+          <div class="local-dropzone-icon">${ICONS.folder}</div>
+          <h3>No music folders added yet</h3>
+          <p>Choose your Music or Downloads folder to scan subfolders automatically and play offline with zero uploads.</p>
+          <div class="local-dropzone-actions">
+            <button class="btn-primary" id="localDropzoneFolderBtn">Open Music Folder</button>
+            <button class="btn-secondary" id="localDropzoneFilesBtn">Add Audio Files</button>
+          </div>
+        </div>
+      `;
+    } else if (runtime.homeFilter === 'local') {
+      bodyHtml = localTracks.length ? `
+        <section class="section-block">
+          <div class="section-head">
+            <h2>All Local Songs (${localTracks.length})</h2>
+            <button data-nav-view="local">Browse by folder</button>
+          </div>
+          ${renderTrackTable(localTracks.map(t => t.id), { contextName: 'Local Files', showPlays: false })}
+        </section>
+      ` : `
+        <div class="local-dropzone">
+          <div class="local-dropzone-icon">${ICONS.folder}</div>
+          <h3>Your local song library is empty</h3>
+          <p>Add a folder or drag &amp; drop MP3, FLAC, WAV, M4A, OGG, AAC or OPUS files directly into NoAppMusic.</p>
+          <div class="local-dropzone-actions">
+            <button class="btn-primary" id="localDropzoneFolderBtn">Open Music Folder</button>
+            <button class="btn-secondary" id="localDropzoneFilesBtn">Add Audio Files</button>
+          </div>
+        </div>
+      `;
+    } else if (runtime.homeFilter === 'online') {
+      if (!runtime.isOnline) {
+        bodyHtml = `
+          <div class="offline-notice-card">
+            <div>
+              <strong>You're currently offline</strong>
+              <span>Online discovery pauses automatically without internet. Your local folders and built-in offline mixes continue playing normally.</span>
+            </div>
+            <button class="btn-primary" data-home-filter="all">Go to Local Library</button>
+          </div>
+        `;
+      } else {
+        const onlineTracks = onlineTrendingTracks.slice(0, 12);
+        bodyHtml = `
+          <section class="section-block">
+            <div class="section-head">
+              <h2>${onlineTracks.length ? 'Optional Online Discovery (Audius)' : (runtime.onlineTrendingState === 'loading' ? 'Loading Online Tracks…' : 'Online Discovery (Audius)')}</h2>
+              <button id="refreshTrendingBtn">${runtime.onlineTrendingState === 'loading' ? 'Loading…' : 'Refresh'}</button>
+            </div>
+            ${onlineTracks.length ? `
+              <div class="card-grid">
+                ${onlineTracks.map(t => renderMediaCard({
+                  type: 'track',
+                  id: t.id,
+                  cover: t.cover,
+                  title: t.title,
+                  sub: `${trackArtistName(t)}${t.plays ? ` • ${formatCount(t.plays)} plays` : ''} • Free Stream`,
+                  color: t.color
+                })).join('')}
+              </div>
+            ` : `
+              <div class="empty-state">
+                <h3>${runtime.onlineTrendingState === 'loading' ? 'Fetching tracks from Audius…' : 'Online tracks unavailable right now'}</h3>
+                <p>NoAppMusic works 100% offline with your local folders.</p>
+                <button class="outline-pill-btn" id="refreshTrendingBtn">Try Again</button>
+              </div>
+            `}
+          </section>
+        `;
+      }
+    } else {
+      const foldersHtml = localFolders.length ? `
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Your Local Folders (${localFolders.length})</h2>
+            <button data-nav-view="local">Open Local Hub</button>
+          </div>
+          <div class="folder-grid">
+            ${localFolders.slice(0, 6).map(f => renderFolderCardHtml(f, null)).join('')}
+          </div>
+        </section>
+      ` : '';
+
+      const localSongsHtml = localTracks.length ? `
+        <section class="section-block">
+          <div class="section-head">
+            <h2>From Your Local Folders</h2>
+            <button data-home-filter="local">Show all (${localTracks.length})</button>
+          </div>
           <div class="card-grid">
-            ${pods.map(t => renderMediaCard({
-              type: 'track', id: t.id, cover: t.cover, title: t.title, sub: `${getArtist(t.artistId).name} • ${formatTime(t.duration)}`, color: t.color
+            ${localTracks.slice(0, 6).map(t => renderMediaCard({
+              type: 'track', id: t.id, cover: t.cover, title: t.title, sub: `${trackArtistName(t)}${t.ext ? ` • ${t.ext}` : ''}`, color: t.color || '#15803d'
             })).join('')}
           </div>
         </section>
-      `;
-    } else {
+      ` : '';
+
       const madeForYou = state.playlists.filter(p => p.id !== 'pl-pods');
-      const recentTracks = state.recentTrackIds.map(getTrack).filter(t => t && (runtime.homeFilter === 'all' || t.type === 'track')).slice(0, 6);
-      const trendingSource = onlineTrendingTracks.length ? onlineTrendingTracks : DATA.TRACKS.filter(t => t.type === 'track').sort((a, b) => b.plays - a.plays);
-      const trendingTracks = trendingSource.slice(0, 12);
-
-      const onlineSectionTitle = onlineTrendingTracks.length
-        ? 'Trending Real Music — Free Full Length (Audius)'
-        : (runtime.onlineTrendingState === 'loading' ? 'Loading Real Music from Audius…' : 'Trending Now (Offline Fallback)');
-
-      bodyHtml = `
+      const recentTracks = state.recentTrackIds.map(getTrack).filter(Boolean).slice(0, 6);
+      const onlineDiscoveryHtml = (runtime.isOnline && onlineTrendingTracks.length) ? `
         <section class="section-block">
           <div class="section-head">
-            <h2>${esc(onlineSectionTitle)}</h2>
-            <button id="refreshTrendingBtn">${runtime.onlineTrendingState === 'loading' ? 'Loading…' : 'Refresh'}</button>
+            <h2>Optional Online Discovery (Audius)</h2>
+            <button data-home-filter="online">Explore</button>
           </div>
           <div class="card-grid">
-            ${trendingTracks.map(t => renderMediaCard({
+            ${onlineTrendingTracks.slice(0, 6).map(t => renderMediaCard({
               type: 'track',
               id: t.id,
               cover: t.cover,
               title: t.title,
-              sub: `${trackArtistName(t)}${t.plays ? ` • ${formatCount(t.plays)} plays` : ''}${t.provider === 'audius' ? ' • Full Song' : ''}`,
+              sub: `${trackArtistName(t)}${t.plays ? ` • ${formatCount(t.plays)} plays` : ''} • Online`,
               color: t.color
             })).join('')}
           </div>
         </section>
+      ` : '';
+
+      bodyHtml = `
+        ${foldersHtml}
+        ${localSongsHtml}
+
+        ${recentTracks.length ? `
+          <section class="section-block">
+            <div class="section-head"><h2>Recently Played</h2></div>
+            <div class="card-grid">
+              ${recentTracks.map(t => renderMediaCard({
+                type: 'track', id: t.id, cover: t.cover, title: t.title, sub: trackArtistName(t), color: t.color
+              })).join('')}
+            </div>
+          </section>
+        ` : ''}
 
         <section class="section-block">
-          <div class="section-head"><h2>Made For You</h2><button data-nav-view="library">Show all</button></div>
+          <div class="section-head"><h2>Built-in Offline Mixes</h2><button data-nav-view="library">Show all</button></div>
           <div class="card-grid">
             ${madeForYou.map(p => renderMediaCard({
               type: 'playlist', id: p.id, cover: p.cover, title: p.name, sub: p.description || `${p.trackIds.length} songs`, color: p.color
@@ -962,43 +1159,18 @@
           </div>
         </section>
 
-        <section class="section-block">
-          <div class="section-head"><h2>Recently Played</h2></div>
-          <div class="card-grid">
-            ${recentTracks.map(t => renderMediaCard({
-              type: 'track', id: t.id, cover: t.cover, title: t.title, sub: trackArtistName(t), color: t.color
-            })).join('')}
-          </div>
-        </section>
-
-        <section class="section-block">
-          <div class="section-head"><h2>Popular Artists</h2></div>
-          <div class="card-grid">
-            ${DATA.ARTISTS.slice(0, 6).map(a => renderMediaCard({
-              type: 'artist', id: a.id, cover: a.cover, title: a.name, sub: 'Artist', round: true, color: a.color
-            })).join('')}
-          </div>
-        </section>
-
-        <section class="section-block">
-          <div class="section-head"><h2>Featured Albums &amp; EPs</h2></div>
-          <div class="card-grid">
-            ${DATA.ALBUMS.slice(0, 6).map(al => renderMediaCard({
-              type: 'album', id: al.id, cover: al.cover, title: al.title, sub: `${al.year} • ${getArtist(al.artistId).name}`, color: al.color
-            })).join('')}
-          </div>
-        </section>
+        ${onlineDiscoveryHtml}
       `;
     }
 
-    mainContent.innerHTML = `${pills}<h1 class="greeting-heading">${esc(getGreeting())}</h1>${quickHtml}${bodyHtml}`;
+    mainContent.innerHTML = `${pills}<h1 class="greeting-heading">${esc(getGreeting())}</h1>${heroHtml}${quickHtml}${bodyHtml}`;
   }
 
   function renderSearchView() {
     setAmbient('#1d4ed8');
     const q = runtime.searchQuery.trim().toLowerCase();
 
-    const providerBar = `
+    const providerBar = runtime.isOnline ? `
       <div class="search-provider-bar">
         <button class="filter-pill ${runtime.onlineProvider === 'audius' ? 'active' : ''}" data-online-provider="audius">Audius • Full Songs (Free)</button>
         <button class="filter-pill ${runtime.onlineProvider === 'itunes' ? 'active' : ''}" data-online-provider="itunes">iTunes • 30s Previews</button>
@@ -1007,9 +1179,14 @@
             ? 'Searching online…'
             : (runtime.onlineSearchState === 'error'
               ? 'Online search unavailable — showing local matches'
-              : (q ? `${onlineSearchTracks.length} live result${onlineSearchTracks.length === 1 ? '' : 's'}` : 'Search real music worldwide'))
+              : (q ? `${onlineSearchTracks.length} online result${onlineSearchTracks.length === 1 ? '' : 's'}` : 'Local folders searched first • online optional'))
           }
         </span>
+      </div>
+    ` : `
+      <div class="search-provider-bar">
+        <span class="local-hero-eyebrow offline">Offline Search</span>
+        <span class="online-status-pill">Searching your local folders, saved playlists &amp; built-in offline catalog</span>
       </div>
     `;
 
@@ -1047,8 +1224,12 @@
       trackAlbumName(t).toLowerCase().includes(q) ||
       (t.relativePath || '').toLowerCase().includes(q)
     );
-    const matchingTracks = [...onlineSearchTracks, ...localMatching];
-    if (!onlineSearchTracks.length && runtime.onlineSearchState !== 'loading') {
+    const matchingFolders = localFolders.filter(f =>
+      f.name.toLowerCase().includes(q) ||
+      (f.dirPath || '').toLowerCase().includes(q)
+    );
+    const matchingTracks = [...localMatching, ...onlineSearchTracks];
+    if (!localMatching.length && !onlineSearchTracks.length && runtime.onlineSearchState !== 'loading') {
       const fallbackMatches = DATA.TRACKS.filter(t =>
         t.title.toLowerCase().includes(q) ||
         getArtist(t.artistId).name.toLowerCase().includes(q) ||
@@ -1119,6 +1300,13 @@
           ${songsList}
         </div>
       </div>
+
+      ${matchingFolders.length ? `
+        <section class="section-block">
+          <div class="section-head"><h2>Matching Local Folders</h2></div>
+          <div class="folder-grid">${matchingFolders.map(f => renderFolderCardHtml(f, null)).join('')}</div>
+        </section>
+      ` : ''}
 
       ${onlineSearchTracks.length > 5 ? `
         <section class="section-block">
@@ -1613,8 +1801,26 @@
   function renderSettingsView() {
     setAmbient('#334155');
     const accents = ['#1ed760', '#38bdf8', '#f43f5e', '#a855f7', '#f59e0b', '#ec4899'];
+    const swStatusText = runtime.swState === 'ready'
+      ? 'Cached & ready for offline launch'
+      : (runtime.swState === 'unsupported'
+        ? 'Unavailable (open via http:// or https:// to enable offline caching)'
+        : (runtime.swState === 'error' ? 'Cache setup failed' : 'Initializing offline cache…'));
     mainContent.innerHTML = `
-      <h1 class="greeting-heading">Settings &amp; Preferences</h1>
+      <h1 class="greeting-heading">Offline &amp; Settings</h1>
+      <div class="settings-group">
+        <div class="settings-row">
+          <div><h4>Offline App Shell</h4><p>${esc(swStatusText)} • Network: <strong>${runtime.isOnline ? 'Online' : 'Offline'}</strong></p></div>
+          <button class="outline-pill-btn" id="settingsRefreshCacheBtn">Refresh Cache</button>
+        </div>
+        <div class="settings-row">
+          <div><h4>Local Folders Library</h4><p><strong>${localFolders.length}</strong> folder${localFolders.length === 1 ? '' : 's'} connected • <strong>${localTracks.length}</strong> local song${localTracks.length === 1 ? '' : 's'} indexed (never uploaded)</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-primary" id="localOpenFolderBtn">Open Folder</button>
+            ${runtime.serverMode ? `<button class="outline-pill-btn" id="serverRescanAllBtn">Rescan All</button>` : ''}
+          </div>
+        </div>
+      </div>
       <div class="settings-group">
         <div class="settings-row">
           <div><h4>Accent Theme Color</h4><p>Personalize your active highlights, progress bars, and play buttons</p></div>
@@ -2138,7 +2344,7 @@
   function openAuthModal(mode = 'login') {
     openModal(`
       <div class="modal-header">
-        <h2>${mode === 'signup' ? 'Sign up for Spotify' : 'Log in to Spotify'}</h2>
+        <h2>${mode === 'signup' ? 'Create local profile' : 'Sign in to NoAppMusic'}</h2>
         <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
       </div>
       ${mode === 'signup' ? `
@@ -2534,7 +2740,7 @@
         probe.load();
         if (durationRefreshTimer) clearTimeout(durationRefreshTimer);
         durationRefreshTimer = setTimeout(() => {
-          if (currentRoute().view === 'local') renderMainView();
+          if (['local', 'home'].includes(currentRoute().view)) renderMainView();
           if (runtime.currentTrackId === entry.id) updatePlayerUI();
         }, 120);
         pumpDurationProbes();
@@ -2682,7 +2888,7 @@
     await collectFilesFromHandle(folder.handle, '', fileItems);
     const stats = upsertFolderTracks(folder, fileItems);
     renderLibrary();
-    if (currentRoute().view === 'local') renderMainView();
+    if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
 
     if (!options.silent) {
       if (stats.total === 0) {
@@ -3142,7 +3348,7 @@
       if (!data || !data.ok) return;
       (data.folders || []).forEach(f => syncServerFolder(f));
       renderLibrary();
-      if (currentRoute().view === 'local') renderMainView();
+      if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
       if (!silent && data.folders && data.folders.length) {
         const total = data.folders.reduce((s, f) => s + (f.trackCount || 0), 0);
         toast(`Auto-detected ${total} song${total === 1 ? '' : 's'} in ${data.folders.length} computer folder${data.folders.length === 1 ? '' : 's'} (no upload!)`, 'success');
@@ -3337,7 +3543,7 @@
   // Free Online Real Music Providers (Audius Full-Length + iTunes 30s)
   // =========================================================================
   const AUDIUS_PUBLIC_HOST = 'https://api.audius.co';
-  const AUDIUS_APP_NAME = 'CollabSpotifyClone';
+  const AUDIUS_APP_NAME = 'NoAppMusic';
 
   function normalizeOnlineTrack(raw) {
     if (!raw || !raw.id || !raw.streamUrl) return null;
@@ -3458,30 +3664,26 @@
   }
 
   async function loadOnlineTrending(force = false) {
+    if (!runtime.isOnline) {
+      runtime.onlineTrendingState = 'error';
+      if (force) toast('You are offline — connect to internet for online discovery', 'danger');
+      if (currentRoute().view === 'home') renderHomeView();
+      return;
+    }
     if (runtime.onlineTrendingState === 'loading') return;
     if (!force && onlineTrendingTracks.length) return;
     runtime.onlineTrendingState = 'loading';
-    if (currentRoute().view === 'home') renderHomeView();
+    if (currentRoute().view === 'home' && runtime.homeFilter === 'online') renderHomeView();
     try {
       const tracks = await fetchOnlineTrendingApi('', 24);
       onlineTrendingTracks.length = 0;
       onlineTrendingTracks.push(...tracks);
       runtime.onlineTrendingState = 'ready';
-
-      // Swap idle default synth track to the #1 real trending song automatically
-      if (!audio.isPlaying && (!audio.track || audio.track.id === 't-1') && onlineTrendingTracks.length) {
-        const first = onlineTrendingTracks[0];
-        runtime.currentTrackId = first.id;
-        runtime.contextName = 'Trending Real Music (Audius)';
-        runtime.contextTrackIds = onlineTrendingTracks.map(t => t.id);
-        audio.load(first, false);
-        updatePlayerUI();
-      }
       if (currentRoute().view === 'home') renderHomeView();
-      if (force && tracks.length) toast(`Loaded ${tracks.length} real trending songs from Audius`, 'success');
+      if (force && tracks.length) toast(`Loaded ${tracks.length} online tracks from Audius`, 'success');
     } catch (e) {
       runtime.onlineTrendingState = 'error';
-      if (currentRoute().view === 'home') renderHomeView();
+      if (currentRoute().view === 'home' && runtime.homeFilter === 'online') renderHomeView();
       if (force) toast('Could not load online music — check your internet connection', 'danger');
     }
   }
@@ -3503,9 +3705,9 @@
   function scheduleOnlineSearch() {
     if (runtime.onlineSearchTimer) clearTimeout(runtime.onlineSearchTimer);
     const q = runtime.searchQuery.trim();
-    if (!q) {
+    if (!q || !runtime.isOnline) {
       onlineSearchTracks.length = 0;
-      runtime.onlineSearchState = 'idle';
+      runtime.onlineSearchState = !q ? 'idle' : 'error';
       if (currentRoute().view === 'search') renderSearchView();
       return;
     }
@@ -3530,7 +3732,7 @@
   }
 
   async function probeLocalServer() {
-    const meta = document.querySelector('meta[name="spotify-server-mode"]');
+    const meta = document.querySelector('meta[name="noappmusic-server-mode"]') || document.querySelector('meta[name="spotify-server-mode"]');
     const declaredMode = meta ? (meta.getAttribute('content') || '').trim().toLowerCase() : '';
 
     if (declaredMode === 'local' || declaredMode === 'proxy') {
@@ -3544,16 +3746,18 @@
           runtime.serverInfo = data;
           const openBtn = $('openFolderTopBtn');
           if (openBtn) openBtn.title = 'Browse a folder on your computer (direct streaming, zero upload)';
+          updateOfflineStatusUI();
           loadServerFolders(false);
-          loadOnlineTrending(false);
+          if (runtime.isOnline) loadOnlineTrending(false);
           return;
         }
         if (data && data.ok && data.mode === 'proxy-server') {
           runtime.serverMode = false;
           runtime.proxyMode = true;
           runtime.serverInfo = data;
+          updateOfflineStatusUI();
           restoreSavedFolders();
-          loadOnlineTrending(false);
+          if (runtime.isOnline) loadOnlineTrending(false);
           return;
         }
       } catch (e) {
@@ -3564,8 +3768,37 @@
     // Standalone static hosting (GitHub Pages, Vercel, Netlify, file://) — no /api calls
     runtime.serverMode = false;
     runtime.proxyMode = false;
+    updateOfflineStatusUI();
     restoreSavedFolders();
-    loadOnlineTrending(false);
+    if (runtime.isOnline) loadOnlineTrending(false);
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || (location.protocol !== 'http:' && location.protocol !== 'https:')) {
+      runtime.swState = 'unsupported';
+      updateOfflineStatusUI();
+      return;
+    }
+    navigator.serviceWorker.register('./sw.js')
+      .then(reg => {
+        runtime.swRegistration = reg;
+        runtime.swState = 'ready';
+        updateOfflineStatusUI();
+        if (currentRoute().view === 'settings' || currentRoute().view === 'home') renderMainView();
+      })
+      .catch(() => {
+        runtime.swState = 'error';
+        updateOfflineStatusUI();
+      });
+
+    navigator.serviceWorker.addEventListener('message', event => {
+      if (event.data && event.data.type === 'CACHE_REFRESHED') {
+        runtime.swState = 'ready';
+        updateOfflineStatusUI();
+        toast('Offline cache updated — ready without internet!', 'success');
+        if (currentRoute().view === 'settings') renderSettingsView();
+      }
+    });
   }
 
   async function restoreSavedFolders() {
@@ -3598,7 +3831,7 @@
       }
     }
     renderLibrary();
-    if (currentRoute().view === 'local') renderMainView();
+    if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
   }
 
   // Export JSON helper
@@ -3751,6 +3984,10 @@
 
   // Top bar actions
   $('openFolderTopBtn').addEventListener('click', openLocalFolder);
+  if ($('sidebarOpenFolderBtn')) $('sidebarOpenFolderBtn').addEventListener('click', openLocalFolder);
+  if ($('offlineStatusPill')) {
+    $('offlineStatusPill').addEventListener('click', () => navigate({ view: 'local' }));
+  }
   $('localFolderInput').addEventListener('change', e => {
     importFolderFromFileList(e.target.files);
     e.target.value = '';
@@ -4056,9 +4293,9 @@
     btn.addEventListener('click', () => {
       const m = btn.dataset.mnav;
       if (m === 'home') navigate({ view: 'home' });
+      else if (m === 'local') navigate({ view: 'local' });
       else if (m === 'search') navigate({ view: 'search' });
       else if (m === 'library') navigate({ view: 'library' });
-      else if (m === 'liked') navigate({ view: 'liked' });
     });
   });
 
@@ -4234,6 +4471,12 @@
         playContext(state.likedIds, null, 'Liked Songs');
       } else if (type === 'local') {
         playContext(localTracks.map(t => t.id), null, 'Local Files');
+      } else if (type === 'folder') {
+        const fld = getFolder(id);
+        if (fld) {
+          if (fld.needsPermission) reconnectFolder(fld.id, true);
+          else playContext(fld.trackIds, null, fld.name);
+        }
       } else if (type === 'album') {
         const al = getAlbum(id);
         playContext(DATA.TRACKS.filter(t => t.albumId === id).map(t => t.id), null, al.title);
@@ -4407,8 +4650,18 @@
       return;
     }
     if (e.target.closest('#settingsOpenEqBtn')) { openEqModal(); return; }
+    if (e.target.closest('#settingsRefreshCacheBtn')) {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'REFRESH_CACHE' });
+        toast('Refreshing offline cache…');
+      } else {
+        registerServiceWorker();
+        toast('Caching app shell for offline use…');
+      }
+      return;
+    }
     if (e.target.closest('#settingsExportBtn')) {
-      downloadJson('spotify-clone-backup.json', state);
+      downloadJson('noappmusic-backup.json', state);
       toast('Backup exported!', 'success');
       return;
     }
@@ -4448,6 +4701,8 @@
         navigate({ view: 'liked' });
       } else if (type === 'local') {
         navigate({ view: 'local' });
+      } else if (type === 'folder') {
+        navigate({ view: 'local', folderId: id });
       } else if (type === 'wrapped') {
         navigate({ view: 'wrapped' });
       } else {
@@ -4538,13 +4793,13 @@
       else if (act === 'shortcuts') openShortcutsModal();
       else if (act === 'sleep') $('sleepTimerBtn').click();
       else if (act === 'export') {
-        downloadJson('spotify-clone-backup.json', state);
+        downloadJson('noappmusic-backup.json', state);
         toast('Library exported as JSON', 'success');
       } else if (act === 'artists') navigate({ view: 'artist', id: 'a-mika' });
       else if (act === 'about') {
         openModal(`
-          <div class="modal-header"><h2>About Collab Spotify Clone</h2><button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button></div>
-          <p style="color:var(--text-secondary);line-height:1.6">A full-featured Spotify Web Player clone crafted in pure HTML5, CSS3, and JavaScript with zero build step. Includes a live multi-track Web Audio API synthesizer, local MP3/WAV/OGG/FLAC playback, 5-band Graphic EQ, 4-mode Canvas Visualizer, synced karaoke lyrics, playlist CRUD with drag-and-drop reordering, sleep timer, playback speed, and Listening Stats.</p>
+          <div class="modal-header"><h2>About NoAppMusic</h2><button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button></div>
+          <p style="color:var(--text-secondary);line-height:1.6">NoAppMusic is a local-first, offline-ready web music player built with pure HTML5, CSS3, JavaScript, and the Web Audio API. Open any folder on your computer to play MP3, FLAC, WAV, M4A, OGG, AAC, and OPUS files directly with zero uploads — even without internet. Includes a 5-band Graphic EQ, 4-mode Canvas Visualizer, synced lyrics, playlists with drag-and-drop reordering, sleep timer, playback speed, Listening Stats, and optional online discovery.</p>
           <p style="margin-top:14px;color:#fff;font-size:13.5px;font-weight:600">Made by <a href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Shivam Gupta</a> · <a href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">OpnixLabs</a></p>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
             <a class="filter-pill" href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none">opnixlabs.com</a>
@@ -4641,14 +4896,30 @@
     else if (e.key === '/') { e.preventDefault(); globalSearchInput.focus(); }
   });
 
+  // Online / Offline listeners
+  window.addEventListener('online', () => {
+    runtime.isOnline = true;
+    updateOfflineStatusUI();
+    toast('Back online — optional discovery is available again', 'success');
+    if (currentRoute().view === 'home' || currentRoute().view === 'search' || currentRoute().view === 'settings') renderMainView();
+  });
+  window.addEventListener('offline', () => {
+    runtime.isOnline = false;
+    updateOfflineStatusUI();
+    toast('You are offline — local folders & offline mixes keep playing');
+    if (currentRoute().view === 'home' || currentRoute().view === 'search' || currentRoute().view === 'settings') renderMainView();
+  });
+
   // =========================================================================
   // Initial Boot
   // =========================================================================
   updateAuthUI();
+  updateOfflineStatusUI();
   loadTrackById(runtime.currentTrackId, { autoplay: false });
   updatePlayerUI();
   renderLibrary();
   renderMainView();
   updateHistoryButtons();
   probeLocalServer();
+  registerServiceWorker();
 })();

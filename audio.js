@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Spotify Clone — Dual-Mode Web Audio Engine
-   1) Real-time multi-track Synthesizer (drums, bass, pad, lead, delay, reverb)
-   2) Local audio file playback (.mp3, .wav, .ogg, .m4a, .flac)
+   NoAppMusic — Dual-Mode Web Audio Engine
+   1) Local audio file & folder playback (.mp3, .wav, .ogg, .m4a, .flac, .aac)
+   2) Built-in offline Web Audio Synthesizer fallback (drums, bass, pad, lead)
    Shared 5-band Graphic Equalizer, Compressor, Volume, & AnalyserNode
    ========================================================================== */
 

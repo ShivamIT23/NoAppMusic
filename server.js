@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Spotify Clone — Zero-Upload Local Music Streaming Server
+   NoAppMusic — Zero-Upload Local Music Streaming Server
    Pure built-in Node.js (zero npm dependencies).
    Scans folders directly on your computer and streams audio via HTTP
    Range requests straight from disk — nothing is ever uploaded or copied.
@@ -58,7 +58,8 @@ const STATIC_MIME = {
   '.jpeg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
 
 const SKIP_DIRS = new Set([
@@ -341,7 +342,7 @@ function openNativeFolderDialog(initialDir) {
   });
 }
 
-const APP_NAME = 'CollabSpotifyClone';
+const APP_NAME = 'NoAppMusic';
 const AUDIUS_API_HOSTS = [
   'api.audius.co',
   'discoveryprovider.audius.co'
@@ -652,13 +653,13 @@ function serveStaticFile(res, urlPath) {
   if (resolved === path.join(ROOT_DIR, 'index.html')) {
     const modeTag = LOCAL_DISK_ENABLED ? 'local' : 'proxy';
     let html = fs.readFileSync(resolved, 'utf8');
-    if (html.includes('name="spotify-server-mode"')) {
+    if (html.includes('name="noappmusic-server-mode"')) {
       html = html.replace(
-        /<meta name="spotify-server-mode" content="[^"]*">/,
-        `<meta name="spotify-server-mode" content="${modeTag}">`
+        /<meta name="noappmusic-server-mode" content="[^"]*">/,
+        `<meta name="noappmusic-server-mode" content="${modeTag}">`
       );
     } else {
-      html = html.replace('</head>', `  <meta name="spotify-server-mode" content="${modeTag}">\n</head>`);
+      html = html.replace('</head>', `  <meta name="noappmusic-server-mode" content="${modeTag}">\n</head>`);
     }
     res.writeHead(200, {
       ...baseHeaders,
@@ -892,14 +893,14 @@ server.listen(PORT, HOST, () => {
   console.log('');
   if (LOCAL_DISK_ENABLED) {
     const totalTracks = foldersState.reduce((s, f) => s + f.trackCount, 0);
-    console.log('  Spotify Clone — Zero-Upload Local Music Server');
+    console.log('  NoAppMusic — Zero-Upload Local Music Server');
     console.log(`  Open: http://${HOST}:${PORT}`);
     console.log(`  Auto-detected: ${foldersState.length} folder(s), ${totalTracks} song(s)`);
     foldersState.forEach(f => {
       console.log(`    • ${f.dirPath} (${f.trackCount} songs)`);
     });
   } else {
-    console.log('  Spotify Clone — Cloud Proxy Server (local disk disabled)');
+    console.log('  NoAppMusic — Cloud Proxy Server (local disk disabled)');
     console.log(`  Listening on: http://${HOST}:${PORT}`);
   }
   console.log('');

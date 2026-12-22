@@ -3,12 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="A Spotify-inspired web music player with live Audius streaming, iTunes previews, local folder playback, 5-band EQ, visualizer, playlists, and synced lyrics.">
+  <meta name="description" content="NoAppMusic — Play music straight from your local folders offline with zero uploads. Includes 5-band EQ, audio visualizer, playlists, synced lyrics, and optional online discovery.">
   <meta name="author" content="Shivam Gupta — OpnixLabs">
+  <meta name="application-name" content="NoAppMusic">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NoAppMusic">
   <meta name="theme-color" content="#121212">
-  <meta name="spotify-server-mode" content="">
-  <meta property="og:title" content="Spotify — Web Player: Music for everyone">
-  <meta property="og:description" content="Stream trending tracks free, play local audio folders with zero uploads, shape sound with a 5-band equalizer, and visualize live audio.">
+  <meta name="noappmusic-server-mode" content="">
+  <meta property="og:title" content="NoAppMusic — Local &amp; Offline Music Player">
+  <meta property="og:description" content="Play your local music folders offline with zero uploads, shape sound with a 5-band equalizer, and visualize live audio right in your browser.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="image/logo.png">
   <link rel="me" href="https://shivam-gupta.in">
@@ -18,7 +22,7 @@
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
-      "name": "Collab Spotify Clone",
+      "name": "NoAppMusic",
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Web",
       "author": {
@@ -48,8 +52,13 @@
       ]
     }
   </script>
-  <title>Spotify — Web Player: Music for everyone</title>
-  <link rel="icon" type="image/png" href="image/logo.png">
+  <title>NoAppMusic — Local &amp; Offline Music Player</title>
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="image/logo.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="image/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="image/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="image/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="body.css">
   <link rel="stylesheet" href="footer.css">
@@ -75,12 +84,12 @@
 
   <!-- Main App Shell -->
   <div id="app" class="app-shell">
-    <!-- Top Global Bar (Spotify 2024+ layout) -->
+    <!-- Top Global Bar (Local-first NoAppMusic layout) -->
     <header class="topbar" role="banner">
       <div class="topbar-left">
-        <button class="brand-btn" id="brandBtn" title="Spotify Home" aria-label="Spotify Home">
-          <img src="image/logo.png" alt="Spotify" class="brand-logo">
-          <span class="brand-name">Spotify</span>
+        <button class="brand-btn" id="brandBtn" title="NoAppMusic Home" aria-label="NoAppMusic Home">
+          <img src="image/logo.svg" alt="NoAppMusic" class="brand-logo">
+          <span class="brand-name">NoAppMusic</span>
         </button>
         <div class="history-nav">
           <button class="circle-icon-btn" id="navBackBtn" title="Go back (Alt+←)" aria-label="Go back" disabled>
@@ -98,7 +107,7 @@
         </button>
         <div class="search-bar-wrap" id="globalSearchWrap">
           <svg class="search-bar-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-          <input type="text" id="globalSearchInput" class="search-bar-input" placeholder="What do you want to play?" autocomplete="off" aria-label="Search songs, artists, albums, playlists">
+          <input type="text" id="globalSearchInput" class="search-bar-input" placeholder="Search local folders, songs, artists…" autocomplete="off" aria-label="Search local folders, songs, artists, albums, playlists">
           <button class="search-clear-btn hidden" id="searchClearBtn" title="Clear search" aria-label="Clear search">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
@@ -110,11 +119,15 @@
       </div>
 
       <div class="topbar-right">
-        <button class="pill-ghost-btn hide-md" id="openFolderTopBtn" title="Open a music folder from your computer">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+        <button class="offline-status-pill" id="offlineStatusPill" title="Playback mode &amp; offline status" aria-label="Offline status">
+          <span class="status-dot"></span>
+          <span id="offlineStatusLabel">Local Ready</span>
+        </button>
+        <button class="pill-accent-btn" id="openFolderTopBtn" title="Open a music folder from your computer (works offline)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
           <span>Open Folder</span>
         </button>
-        <button class="pill-ghost-btn hide-sm" id="uploadLocalTopBtn" title="Import local audio files">
+        <button class="pill-ghost-btn hide-md" id="uploadLocalTopBtn" title="Add individual local audio files">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
           <span>Add Files</span>
         </button>
@@ -152,6 +165,9 @@
             <span class="sidebar-label">Your Library</span>
           </button>
           <div class="sidebar-header-actions">
+            <button class="icon-btn" id="sidebarOpenFolderBtn" title="Open local music folder" aria-label="Open local music folder">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><line x1="12" y1="11" x2="12" y2="17"></line><line x1="9" y1="14" x2="15" y2="14"></line></svg>
+            </button>
             <button class="icon-btn" id="createPlaylistBtn" title="Create playlist" aria-label="Create playlist">
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             </button>
@@ -163,8 +179,8 @@
 
         <div class="sidebar-filters sidebar-label" id="libraryFilterPills">
           <button class="filter-pill active" data-lib-filter="all">All</button>
-          <button class="filter-pill" data-lib-filter="playlists">Playlists</button>
           <button class="filter-pill" data-lib-filter="folders">Folders</button>
+          <button class="filter-pill" data-lib-filter="playlists">Playlists</button>
           <button class="filter-pill" data-lib-filter="artists">Artists</button>
           <button class="filter-pill" data-lib-filter="albums">Albums</button>
         </div>
@@ -199,14 +215,15 @@
           <!-- Active View Rendered Dynamically by script.js -->
         </div>
 
-        <!-- Authentic Spotify-style Footer inside the main scroll viewport -->
+        <!-- Footer inside the main scroll viewport -->
         <footer class="div-footer">
           <div class="footer-grid">
             <div class="footer-col">
-              <h4>Company</h4>
+              <h4>NoAppMusic</h4>
               <a class="footer-text" href="#about" data-footer-action="about">About us</a>
+              <a class="footer-text" href="#local" data-footer-action="local">Local Folders</a>
               <a class="footer-text" href="#wrapped" data-footer-action="wrapped">Listening Stats</a>
-              <a class="footer-text" href="#settings" data-footer-action="settings">Preferences</a>
+              <a class="footer-text" href="#settings" data-footer-action="settings">Offline &amp; Settings</a>
             </div>
             <div class="footer-col">
               <h4>Communities</h4>
@@ -273,6 +290,10 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12.5 3.247a1 1 0 0 0-1 0L4 7.577V20h4.5v-6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H20V7.577l-7.5-4.33z"></path></svg>
         <span>Home</span>
       </button>
+      <button class="mobile-nav-btn" data-mnav="local">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+        <span>Folders</span>
+      </button>
       <button class="mobile-nav-btn" data-mnav="search">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
         <span>Search</span>
@@ -280,10 +301,6 @@
       <button class="mobile-nav-btn" data-mnav="library">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
         <span>Library</span>
-      </button>
-      <button class="mobile-nav-btn" data-mnav="liked">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-        <span>Liked</span>
       </button>
     </nav>
 

@@ -1,21 +1,22 @@
-# Collab Spotify Clone
+# NoAppMusic
 
-A zero-dependency Spotify-inspired web music player built with pure HTML5, CSS3, JavaScript, and the Web Audio API.
+A local-first, offline-ready web music player built with pure HTML5, CSS3, JavaScript, and the Web Audio API. Play music straight from your own folders with zero uploads and no app install required.
 
 ## Features
 
-- Live full-length trending music & search via Audius, plus 30-second iTunes previews
-- Local file & folder playback (zero uploads) with drag-and-drop support
-- 5-band Graphic Equalizer, loudness normalization, and 4-mode Canvas Visualizer
-- Synced lyrics, playlists with drag-and-drop reordering, sleep timer, playback speed, and listening stats
-- Built-in Web Audio synthesizer fallback when offline
-- Optional Node.js server (`server.js`) for direct local disk streaming or cloud audio proxying
+- **Local-first folder playback (zero uploads)** — open folders, scan subfolders recursively, drag-and-drop MP3, FLAC, WAV, M4A, OGG, AAC & OPUS files
+- **Works offline** — Service Worker caches the app shell (`sw.js`) and PWA manifest (`manifest.webmanifest`) so NoAppMusic launches and plays local music with no internet
+- **Direct disk streaming (optional `node server.js`)** — auto-detects OS Music folders and streams audio straight from disk with HTTP Range seeking
+- **5-band Graphic Equalizer**, loudness normalization, and **4-mode Canvas Visualizer**
+- **Synced lyrics**, playlists with drag-and-drop reordering, sleep timer, playback speed, and listening stats
+- **Optional online discovery** — Audius full-length streams & iTunes 30-second previews when online (automatically paused offline)
+- **Built-in Web Audio synthesizer mixes** for instant offline playback before adding folders
 
 ## Deploy Live
 
 ### Option 1: GitHub Pages (Recommended — Free Static Hosting)
 
-This repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which publishes only the public frontend files (`index.html`, CSS, JS, `image/`, `.nojekyll`).
+This repository includes [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which publishes only the public frontend files (`index.html`, CSS, JS, `sw.js`, `manifest.webmanifest`, `favicon.ico`, `image/`, `.nojekyll`).
 
 1. Commit and push your changes to `main`.
 2. In your GitHub repository, open **Settings → Pages**.

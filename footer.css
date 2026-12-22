@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Spotify Clone — Player Bar, Fullscreen Overlay, Viewport Footer & Mobile
+   NoAppMusic — Player Bar, Fullscreen Overlay, Viewport Footer & Mobile
    ========================================================================== */
 
 /* Persistent Bottom Player Bar */
@@ -385,7 +385,7 @@
   height: 58px;
 }
 
-/* Authentic Spotify-style Footer inside the main scroll viewport */
+/* Footer inside the main scroll viewport */
 .div-footer {
   position: relative;
   z-index: 1;
@@ -461,6 +461,15 @@
   .hide-md {
     display: none !important;
   }
+  .offline-status-pill {
+    display: none !important;
+  }
+  .local-hero-right {
+    align-items: flex-start;
+  }
+  .format-chips {
+    justify-content: flex-start;
+  }
   .quick-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -501,6 +510,27 @@
   #shortcutsTopBtn,
   .auth-signup-btn {
     display: none !important;
+  }
+  #openFolderTopBtn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  #openFolderTopBtn span {
+    display: none;
+  }
+  .local-hero-card {
+    padding: 18px 16px;
+    gap: 16px;
+  }
+  .local-hero-stats {
+    width: 100%;
+  }
+  .local-mini-stat {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
   }
   .search-bar-wrap {
     height: 38px;

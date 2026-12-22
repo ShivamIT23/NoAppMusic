@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Spotify Clone — Data Catalog, Procedural Album Art, & Synced Lyrics
+   NoAppMusic — Built-in Offline Catalog, Procedural Album Art & Synced Lyrics
    Zero external dependencies; works offline and via file:// or http://
    ========================================================================== */
 
@@ -21,7 +21,7 @@
     };
   }
 
-  // Generate crisp, Spotify-grade unique SVG cover artwork per style
+  // Generate crisp, unique SVG cover artwork per style
   function makeCover({ c1, c2, c3, accent, style, title, subtitle, seed = 1 }) {
     const r = seededRand(seed * 97 + 13);
     const id = 'g' + seed;
@@ -932,7 +932,7 @@
       id: 'pl-daily-1',
       name: 'Daily Mix 1',
       description: 'Mika Tan, Luna Vega, Neon Drift and more',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: true,
       color: '#db2777',
       cover: makeCover({ c1: '#be185d', c2: '#312e81', c3: '#db2777', accent: '#fbcfe8', style: 'sunset', title: 'Daily Mix 1', subtitle: 'Made for you', seed: 41 }),
@@ -942,7 +942,7 @@
       id: 'pl-focus',
       name: 'Deep Focus',
       description: 'Keep calm and focus with ambient piano and lo-fi tape.',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: true,
       color: '#0284c7',
       cover: makeCover({ c1: '#0c4a6e', c2: '#0f172a', c3: '#0369a1', accent: '#7dd3fc', style: 'rain', title: 'Deep Focus', subtitle: 'Study & Code', seed: 42 }),
@@ -952,7 +952,7 @@
       id: 'pl-night',
       name: 'Night Drive',
       description: 'Synthwave, pulsing bass, and neon highway grooves.',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: false,
       color: '#7c3aed',
       cover: makeCover({ c1: '#2e1065', c2: '#09090b', c3: '#7c3aed', accent: '#c4b5fd', style: 'orbital', title: 'Night Drive', subtitle: 'After Hours', seed: 43 }),
@@ -962,7 +962,7 @@
       id: 'pl-energy',
       name: 'Energy Boost',
       description: 'High-BPM tracks to kick your session into overdrive.',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: false,
       color: '#059669',
       cover: makeCover({ c1: '#064e3b', c2: '#0f172a', c3: '#10b981', accent: '#6ee7b7', style: 'bars', title: 'Energy', subtitle: 'High BPM', seed: 44 }),
@@ -972,7 +972,7 @@
       id: 'pl-lounge',
       name: 'Sunday Vinyl Lounge',
       description: 'Warm jazz-hop, acoustic mornings, and golden wax.',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: false,
       color: '#d97706',
       cover: makeCover({ c1: '#451a03', c2: '#92400e', c3: '#b45309', accent: '#fde68a', style: 'vinyl', title: 'Vinyl Lounge', subtitle: 'Warm Picks', seed: 45 }),
@@ -982,7 +982,7 @@
       id: 'pl-pods',
       name: 'Audio Stories & Tech',
       description: 'Curated episodes on sound design, music theory, and focus.',
-      creator: 'Spotify',
+      creator: 'NoAppMusic',
       pinned: false,
       color: '#6d28d9',
       cover: makeCover({ c1: '#4c1d95', c2: '#1e293b', c3: '#6d28d9', accent: '#ddd6fe', style: 'blocks', title: 'Podcasts', subtitle: 'Original Audio', seed: 46 }),
@@ -1006,9 +1006,9 @@
   ];
 
   const NOTIFICATIONS = [
-    { id: 'n1', title: 'New Release from Mika Tan', body: 'Bumble Bee (Single) is out now — play it in high fidelity.', time: '2h ago', trackId: 't-1', unread: true },
-    { id: 'n2', title: 'Daily Mix 1 Refreshed', body: 'Fresh synthwave, pop, and dream-pop picks added for you.', time: '6h ago', playlistId: 'pl-daily-1', unread: true },
-    { id: 'n3', title: 'New Podcast Episode', body: 'Ep. 42 — How Analog Synths Defined Pop is now streaming.', time: '1d ago', trackId: 'p-1', unread: false }
+    { id: 'n1', title: 'Welcome to NoAppMusic', body: 'Open any local music folder or drag & drop audio files — zero uploads, works offline.', time: 'Now', unread: true },
+    { id: 'n2', title: 'Offline Mode Ready', body: 'App shell caches automatically so you can open and play your folders without internet.', time: 'Today', unread: true },
+    { id: 'n3', title: 'Built-in 5-Band EQ & Visualizer', body: 'Shape your local MP3, FLAC, WAV & M4A files with real-time Web Audio effects.', time: 'Tip', unread: false }
   ];
 
   const PLAYLIST_COLOR_SWATCHES = [
