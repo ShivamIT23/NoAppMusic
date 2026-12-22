@@ -66,7 +66,6 @@
   // Default persisted state
   function getDefaultState() {
     return {
-      user: null, // { name, email }
       likedIds: ['t-1', 't-2', 't-3', 't-4'],
       followedArtistIds: ['a-mika', 'a-neon', 'a-luna'],
       savedAlbumIds: ['al-midnight', 'al-rain', 'al-starlight'],
@@ -84,6 +83,7 @@
       eqPreset: 'Flat',
       normalize: true,
       autoplay: true,
+      theme: 'dark', // 'dark' | 'light'
       accentColor: '#1ed760',
       sidebarCollapsed: false,
       libraryViewMode: 'list', // 'list' | 'grid'
@@ -162,6 +162,7 @@
     dragPlaylistTrackIdx: null,
     vizRafId: null,
     lastStatTick: 0,
+    lastAmbientColor: null,
     activeLyricIdx: -1,
     artistShowAll: false
   };
@@ -229,13 +230,65 @@
     return getAlbum(t ? t.albumId : 'local-al').title;
   }
 
-  // Apply custom accent color
+  // Apply custom accent color & black/white theme
+  function shadeHex(hex, factor) {
+    const clean = String(hex || '#1ed760').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#12853b';
+    const r = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+    const g = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+    const b = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+    return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
   function applyAccent(color) {
-    document.documentElement.style.setProperty('--accent', color);
-    document.documentElement.style.setProperty('--accent-hover', color);
-    document.documentElement.style.setProperty('--accent-dim', color + '2e');
+    const root = document.documentElement;
+    root.style.setProperty('--accent', color);
+    root.style.setProperty('--accent-hover', color);
+    root.style.setProperty('--accent-dim', color + '2e');
+    root.style.setProperty('--accent-soft', color + '1f');
+    root.style.setProperty('--accent-border', color + '59');
+    root.style.setProperty('--accent-subtle', color + '0d');
+    root.style.setProperty('--accent-text-light', shadeHex(color, 0.58));
+  }
+  function updateThemeUI() {
+    const isLight = state.theme === 'light';
+    const btn = document.getElementById('themeToggleBtn');
+    const sun = document.getElementById('themeSunIcon');
+    const moon = document.getElementById('themeMoonIcon');
+    if (btn) {
+      btn.title = isLight ? 'Switch to black theme' : 'Switch to white theme';
+      btn.setAttribute('aria-pressed', String(isLight));
+    }
+    if (sun) sun.classList.toggle('hidden', isLight);
+    if (moon) moon.classList.toggle('hidden', !isLight);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', isLight ? '#f2f2f2' : '#121212');
+  }
+  function applyTheme(theme) {
+    state.theme = theme === 'light' ? 'light' : 'dark';
+    if (state.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    updateThemeUI();
+    const amb = document.getElementById('ambientBg');
+    if (amb) {
+      setAmbient(runtime.lastAmbientColor);
+    }
+  }
+  function toggleTheme() {
+    applyTheme(state.theme === 'light' ? 'dark' : 'light');
+    saveState();
+    if (currentRoute().view === 'settings') renderSettingsView();
+    toast(state.theme === 'light' ? 'White theme enabled' : 'Black theme enabled');
   }
   applyAccent(state.accentColor);
+  updateThemeUI();
+  if (state.theme === 'light') {
+    document.documentElement.setAttribute('data-theme', 'light');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
 
   // Toast helper
   function toast(msg, kind = '') {
@@ -338,15 +391,21 @@
   }
 
   function setAmbient(color) {
+    const el = document.getElementById('ambientBg');
+    if (!el) return;
     const c = color || state.accentColor;
-    ambientBg.style.background = `linear-gradient(180deg, ${c}55 0%, ${c}18 48%, rgba(18,18,18,0) 100%)`;
+    runtime.lastAmbientColor = c;
+    if (state.theme === 'light') {
+      el.style.background = `linear-gradient(180deg, ${c}30 0%, ${c}10 48%, rgba(255,255,255,0) 100%)`;
+    } else {
+      el.style.background = `linear-gradient(180deg, ${c}55 0%, ${c}18 48%, rgba(18,18,18,0) 100%)`;
+    }
   }
 
   // Greeting by time of day
   function getGreeting() {
     const h = new Date().getHours();
-    const base = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-    return state.user && state.user.name ? `${base}, ${state.user.name.split(' ')[0]}` : base;
+    return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   }
 
   // =========================================================================
@@ -639,16 +698,9 @@
   }
 
   // =========================================================================
-  // Auth UI
+  // Notification UI
   // =========================================================================
-  function updateAuthUI() {
-    const loggedIn = !!state.user;
-    $('authGuestGroup').classList.toggle('hidden', loggedIn);
-    $('authUserGroup').classList.toggle('hidden', !loggedIn);
-    if (loggedIn) {
-      $('userAvatarInitial').textContent = (state.user.name || 'U').charAt(0).toUpperCase();
-      $('userAvatarName').textContent = state.user.name;
-    }
+  function updateNotifUI() {
     const unread = state.notifications.some(n => n.unread);
     $('notifDot').classList.toggle('hidden', !unread);
   }
@@ -1201,6 +1253,7 @@
       ` : '';
 
       mainContent.innerHTML = `
+        ${renderBackButton()}
         ${providerBar}
         ${recents}
         <section class="section-block">
@@ -1244,6 +1297,7 @@
 
     if (!matchingTracks.length && !matchingArtists.length && !matchingAlbums.length && !matchingPlaylists.length) {
       mainContent.innerHTML = `
+        ${renderBackButton()}
         ${providerBar}
         <div class="empty-state">
           <h3>${runtime.onlineSearchState === 'loading' ? `Searching ${runtime.onlineProvider === 'audius' ? 'Audius' : 'iTunes'} for "${esc(runtime.searchQuery)}"…` : `No results found for "${esc(runtime.searchQuery)}"`}</h3>
@@ -1289,6 +1343,7 @@
     `).join('') || '<p style="color:var(--text-secondary)">No matching songs</p>';
 
     mainContent.innerHTML = `
+      ${renderBackButton()}
       ${providerBar}
       <div class="search-top-split">
         <div>
@@ -1341,6 +1396,7 @@
   function renderLibraryPageView() {
     setAmbient(state.accentColor);
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <div class="section-head">
         <h1 class="greeting-heading" style="margin:0">Your Library</h1>
         <button class="btn-primary" id="libPageCreatePlBtn">+ New Playlist</button>
@@ -1365,13 +1421,14 @@
     setAmbient('#450af5');
     const totalSec = state.likedIds.map(getTrack).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <div class="detail-hero">
         <img src="${esc(DATA.LIKED_COVER)}" alt="Liked Songs" class="detail-cover">
         <div class="detail-meta">
           <div class="detail-type">Playlist</div>
           <h1 class="detail-title">Liked Songs</h1>
           <div class="detail-stats">
-            <span>${esc(state.user ? state.user.name : 'Guest')}</span>
+            <span>You</span>
             <span>•</span>
             <span>${state.likedIds.length} songs</span>
             <span>•</span>
@@ -1526,7 +1583,9 @@
     const totalSec = visibleIds.map(getTrack).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
 
     mainContent.innerHTML = `
-      ${activeFolder ? `<button class="folder-breadcrumb" data-back-local-hub="1">← Back to Local Files &amp; Folders</button>` : ''}
+      ${activeFolder
+        ? `<button type="button" class="view-back-btn" data-back-local-hub="1" aria-label="Back to Local Files & Folders"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg><span>Back to Local Files &amp; Folders</span></button>`
+        : renderBackButton()}
       ${modeBannerHtml}
       <div class="detail-hero">
         <img src="${esc(activeFolder && activeFolder.cover ? activeFolder.cover : localCatCover)}" alt="${esc(heroTitle)}" class="detail-cover">
@@ -1584,6 +1643,7 @@
     const addCandidates = allTracks().filter(t => !pl.trackIds.includes(t.id));
 
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <div class="detail-hero">
         <img src="${esc(pl.cover)}" alt="${esc(pl.name)}" class="detail-cover">
         <div class="detail-meta">
@@ -1640,6 +1700,7 @@
     setAmbient(al.color || '#1ed760');
 
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <div class="detail-hero">
         <img src="${esc(al.cover)}" alt="${esc(al.title)}" class="detail-cover">
         <div class="detail-meta">
@@ -1674,6 +1735,7 @@
     const shownTracks = runtime.artistShowAll ? tracks : tracks.slice(0, 5);
 
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <div class="detail-hero">
         <img src="${esc(a.cover)}" alt="${esc(a.name)}" class="detail-cover round">
         <div class="detail-meta">
@@ -1702,7 +1764,7 @@
       <section class="section-block">
         <div class="section-head"><h2>About</h2></div>
         <div class="np-card" style="max-width:680px">
-          <p style="font-size:14.5px;color:#fff;margin-bottom:8px">${formatNumber(a.monthlyListeners)} monthly listeners</p>
+          <p style="font-size:14.5px;color:var(--text-primary);margin-bottom:8px">${formatNumber(a.monthlyListeners)} monthly listeners</p>
           <p style="font-size:14px">${esc(a.bio)}</p>
         </div>
       </section>
@@ -1740,7 +1802,8 @@
     const label = cached && cached.length ? `${tracks.length} free full-length songs from Audius` : (audGenre ? 'Loading real tracks from Audius…' : `${tracks.length} playable tracks`);
 
     mainContent.innerHTML = `
-      <div class="detail-hero" style="padding-top:34px">
+      ${renderBackButton()}
+      <div class="detail-hero" style="padding-top:12px">
         <div class="detail-meta">
           <div class="detail-type">Genre</div>
           <h1 class="detail-title">${esc(cat.name)}</h1>
@@ -1751,6 +1814,15 @@
         <button class="hero-play-btn" data-quick-play-type="genre" data-quick-play-id="${esc(genreId)}">${ICONS.playLg}</button>
       </div>
       ${renderTrackTable(tracks.map(t => t.id), { contextName: cat.name })}
+    `;
+  }
+
+  function renderBackButton(label = 'Back') {
+    return `
+      <button type="button" class="view-back-btn" data-nav-back="1" aria-label="Go back">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        <span>${esc(label)}</span>
+      </button>
     `;
   }
 
@@ -1766,7 +1838,8 @@
     const maxG = Math.max(1, ...genres.map(g => g[1]));
 
     mainContent.innerHTML = `
-      <div class="detail-hero" style="padding-top:30px">
+      ${renderBackButton()}
+      <div class="detail-hero" style="padding-top:12px">
         <div class="detail-meta">
           <div class="detail-type">Listening Insights</div>
           <h1 class="detail-title">Your Mini Wrapped</h1>
@@ -1807,6 +1880,7 @@
         ? 'Unavailable (open via http:// or https:// to enable offline caching)'
         : (runtime.swState === 'error' ? 'Cache setup failed' : 'Initializing offline cache…'));
     mainContent.innerHTML = `
+      ${renderBackButton()}
       <h1 class="greeting-heading">Offline &amp; Settings</h1>
       <div class="settings-group">
         <div class="settings-row">
@@ -1823,9 +1897,13 @@
       </div>
       <div class="settings-group">
         <div class="settings-row">
+          <div><h4>Appearance (Black / White Theme)</h4><p>Currently using <strong>${state.theme === 'light' ? 'White (Light)' : 'Black (Dark)'}</strong> theme</p></div>
+          <button class="toggle-switch ${state.theme === 'light' ? 'on' : ''}" id="toggleThemeBtn" aria-label="Toggle white theme"></button>
+        </div>
+        <div class="settings-row">
           <div><h4>Accent Theme Color</h4><p>Personalize your active highlights, progress bars, and play buttons</p></div>
           <div style="display:flex;gap:8px">
-            ${accents.map(c => `<button data-set-accent="${c}" style="width:26px;height:26px;border-radius:50%;background:${c};border:2px solid ${state.accentColor === c ? '#fff' : 'transparent'}"></button>`).join('')}
+            ${accents.map(c => `<button data-set-accent="${c}" style="width:26px;height:26px;border-radius:50%;background:${c};border:2px solid ${state.accentColor === c ? 'var(--text-primary)' : 'transparent'}"></button>`).join('')}
           </div>
         </div>
         <div class="settings-row">
@@ -2182,7 +2260,7 @@
   }
 
   // =========================================================================
-  // Modals (Create/Edit Playlist, EQ, Auth, Shortcuts, Add-to-Playlist)
+  // Modals (Create/Edit Playlist, EQ, Shortcuts, Add-to-Playlist)
   // =========================================================================
   function openModal(html) {
     modalDialog.innerHTML = html;
@@ -2255,7 +2333,7 @@
           id: uid('pl'),
           name,
           description: desc,
-          creator: state.user ? state.user.name : 'You',
+          creator: 'You',
           pinned: false,
           color: sw.c3,
           cover,
@@ -2339,51 +2417,6 @@
     });
     $('modalCloseBtn').addEventListener('click', closeModal);
     $('modalCancelBtn').addEventListener('click', closeModal);
-  }
-
-  function openAuthModal(mode = 'login') {
-    openModal(`
-      <div class="modal-header">
-        <h2>${mode === 'signup' ? 'Create local profile' : 'Sign in to NoAppMusic'}</h2>
-        <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
-      </div>
-      ${mode === 'signup' ? `
-        <div class="form-field">
-          <label>Display Name</label>
-          <input class="form-input" id="authNameInput" placeholder="e.g. Alex Rivera">
-        </div>
-      ` : ''}
-      <div class="form-field">
-        <label>Email address</label>
-        <input type="email" class="form-input" id="authEmailInput" placeholder="name@example.com">
-      </div>
-      <div class="form-field">
-        <label>Password</label>
-        <input type="password" class="form-input" id="authPassInput" placeholder="••••••••">
-      </div>
-      <p style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px">Demo account authentication runs 100% locally in your browser.</p>
-      <div class="modal-actions">
-        <button class="btn-secondary" id="authSwitchBtn">${mode === 'signup' ? 'Log in instead' : 'Create account'}</button>
-        <button class="btn-primary" id="authSubmitBtn">${mode === 'signup' ? 'Sign up' : 'Log in'}</button>
-      </div>
-    `);
-
-    $('authSwitchBtn').addEventListener('click', () => openAuthModal(mode === 'signup' ? 'login' : 'signup'));
-    $('authSubmitBtn').addEventListener('click', () => {
-      const email = $('authEmailInput').value.trim();
-      const name = mode === 'signup' ? $('authNameInput').value.trim() : (email.split('@')[0] || 'Listener');
-      if (!email) {
-        toast('Please enter an email address', 'danger');
-        return;
-      }
-      state.user = { name: name || 'Listener', email };
-      saveState();
-      updateAuthUI();
-      if (currentRoute().view === 'home') renderHomeView();
-      closeModal();
-      toast(`Welcome, ${state.user.name}!`, 'success');
-    });
-    $('modalCloseBtn').addEventListener('click', closeModal);
   }
 
   function openShortcutsModal() {
@@ -3997,15 +4030,14 @@
     importLocalFiles(e.target.files);
     e.target.value = '';
   });
+  $('themeToggleBtn').addEventListener('click', toggleTheme);
   $('shortcutsTopBtn').addEventListener('click', openShortcutsModal);
-  $('openSignupBtn').addEventListener('click', () => openAuthModal('signup'));
-  $('openLoginBtn').addEventListener('click', () => openAuthModal('login'));
 
   $('notifBtn').addEventListener('click', e => {
     e.stopPropagation();
     state.notifications.forEach(n => n.unread = false);
     saveState();
-    updateAuthUI();
+    updateNotifUI();
     showPopoverAt($('notifBtn'), `
       <div class="menu-label">What's New</div>
       ${state.notifications.map(n => `
@@ -4020,36 +4052,6 @@
       item.addEventListener('click', () => {
         if (item.dataset.notifTrack) loadTrackById(item.dataset.notifTrack, { autoplay: true });
         else if (item.dataset.notifPl) navigate({ view: 'playlist', id: item.dataset.notifPl });
-        hideOverlays();
-      });
-    });
-  });
-
-  $('userMenuBtn').addEventListener('click', e => {
-    e.stopPropagation();
-    showPopoverAt($('userMenuBtn'), `
-      <div class="menu-label">${esc(state.user ? state.user.email : '')}</div>
-      <button class="menu-item" data-um="wrapped">Your Mini Wrapped</button>
-      <button class="menu-item" data-um="settings">Settings &amp; Themes</button>
-      <button class="menu-item" data-um="eq">Equalizer</button>
-      <button class="menu-item" data-um="shortcuts">Keyboard Shortcuts</button>
-      <div class="menu-sep"></div>
-      <button class="menu-item danger" data-um="logout">Log out</button>
-    `);
-    popoverEl.querySelectorAll('[data-um]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const a = btn.dataset.um;
-        if (a === 'wrapped') navigate({ view: 'wrapped' });
-        else if (a === 'settings') navigate({ view: 'settings' });
-        else if (a === 'eq') openEqModal();
-        else if (a === 'shortcuts') openShortcutsModal();
-        else if (a === 'logout') {
-          state.user = null;
-          saveState();
-          updateAuthUI();
-          if (currentRoute().view === 'home') renderHomeView();
-          toast('Logged out');
-        }
         hideOverlays();
       });
     });
@@ -4075,7 +4077,7 @@
             id: uid('pl'),
             name: String(data.name),
             description: String(data.description || 'Imported playlist'),
-            creator: state.user ? state.user.name : 'You',
+            creator: 'You',
             pinned: false,
             color: data.color || '#1ed760',
             cover: DATA.makeCover({ c1: '#0c4a6e', c2: '#0f172a', c3: '#0ea5e9', accent: '#bae6fd', style: 'waves', title: String(data.name).slice(0, 14), subtitle: 'Imported', seed: Math.floor(Math.random() * 900) }),
@@ -4384,6 +4386,15 @@
       openServerFolderBrowser();
       return;
     }
+    if (e.target.closest('[data-nav-back]')) {
+      if (runtime.historyPos > 0) {
+        runtime.historyPos--;
+        navigate(currentRoute(), false);
+      } else {
+        navigate({ view: 'home' });
+      }
+      return;
+    }
     if (e.target.closest('[data-back-local-hub]')) {
       navigate({ view: 'local' });
       return;
@@ -4636,6 +4647,10 @@
       toast('Theme accent updated', 'success');
       return;
     }
+    if (e.target.closest('#toggleThemeBtn')) {
+      toggleTheme();
+      return;
+    }
     if (e.target.closest('#toggleNormalizeBtn')) {
       state.normalize = !state.normalize;
       audio.setNormalize(state.normalize);
@@ -4669,7 +4684,8 @@
       localStorage.removeItem(STORAGE_KEY);
       Object.assign(state, getDefaultState());
       applyAccent(state.accentColor);
-      updateAuthUI();
+      applyTheme(state.theme);
+      updateNotifUI();
       renderLibrary();
       navigate({ view: 'home' });
       toast('All local data reset');
@@ -4800,7 +4816,7 @@
         openModal(`
           <div class="modal-header"><h2>About NoAppMusic</h2><button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button></div>
           <p style="color:var(--text-secondary);line-height:1.6">NoAppMusic is a local-first, offline-ready web music player built with pure HTML5, CSS3, JavaScript, and the Web Audio API. Open any folder on your computer to play MP3, FLAC, WAV, M4A, OGG, AAC, and OPUS files directly with zero uploads — even without internet. Includes a 5-band Graphic EQ, 4-mode Canvas Visualizer, synced lyrics, playlists with drag-and-drop reordering, sleep timer, playback speed, Listening Stats, and optional online discovery.</p>
-          <p style="margin-top:14px;color:#fff;font-size:13.5px;font-weight:600">Made by <a href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Shivam Gupta</a> · <a href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">OpnixLabs</a></p>
+          <p style="margin-top:14px;color:var(--text-primary);font-size:13.5px;font-weight:600">Made by <a href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">Shivam Gupta</a> · <a href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline">OpnixLabs</a></p>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
             <a class="filter-pill" href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer" style="text-decoration:none">opnixlabs.com</a>
             <a class="filter-pill" href="https://opnixlabs.in" target="_blank" rel="noopener noreferrer" style="text-decoration:none">opnixlabs.in</a>
@@ -4841,7 +4857,7 @@
 
   // Close overlays on outside click
   document.addEventListener('click', e => {
-    if (!e.target.closest('#popover') && !e.target.closest('#notifBtn') && !e.target.closest('#userMenuBtn') && !e.target.closest('#speedBtn') && !e.target.closest('#sleepTimerBtn')) {
+    if (!e.target.closest('#popover') && !e.target.closest('#notifBtn') && !e.target.closest('#speedBtn') && !e.target.closest('#sleepTimerBtn')) {
       popoverEl.classList.add('hidden');
     }
     if (!e.target.closest('#contextMenu')) {
@@ -4913,7 +4929,8 @@
   // =========================================================================
   // Initial Boot
   // =========================================================================
-  updateAuthUI();
+  updateNotifUI();
+  updateThemeUI();
   updateOfflineStatusUI();
   loadTrackById(runtime.currentTrackId, { autoplay: false });
   updatePlayerUI();

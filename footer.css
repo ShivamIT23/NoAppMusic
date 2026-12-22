@@ -507,8 +507,7 @@
     max-width: none;
   }
   .home-pill-btn,
-  #shortcutsTopBtn,
-  .auth-signup-btn {
+  #shortcutsTopBtn {
     display: none !important;
   }
   #openFolderTopBtn {
@@ -547,10 +546,6 @@
   .topbar-right {
     gap: 4px;
     flex-shrink: 0;
-  }
-  .auth-login-btn {
-    padding: 6px 12px;
-    font-size: 12.5px;
   }
   .brand-name,
   .history-nav {

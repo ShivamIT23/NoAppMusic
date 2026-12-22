@@ -6,7 +6,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-shell-v1';
+const CACHE_NAME = 'noappmusic-shell-v7';
 const APP_SHELL = [
   './',
   './index.html',
