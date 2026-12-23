@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
+import ExtensionRoundedIcon from '@mui/icons-material/ExtensionRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
@@ -36,6 +38,17 @@ interface BridgeState {
   extSyncEnabled: boolean;
 }
 
+type BorderEdge = 'left' | 'right' | 'top' | 'bottom';
+
+interface BorderPos {
+  edge: BorderEdge;
+  ratio: number; // 0..1 along the snapped edge
+}
+
+const BORDER_POS_KEY = 'noappmusic_ext_orb_pos_v1';
+const ORB_SIZE = 44;
+const EDGE_MARGIN = 10;
+
 declare global {
   interface Window {
     __NOAPPMUSIC_BRIDGE__?: {
@@ -55,6 +68,66 @@ function fmtTime(sec: number): string {
   return `${m}:${r < 10 ? '0' : ''}${r}`;
 }
 
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function computeSnappedCoords(pos: BorderPos, vw: number, vh: number): { x: number; y: number } {
+  const minX = EDGE_MARGIN;
+  const maxX = Math.max(EDGE_MARGIN, vw - ORB_SIZE - EDGE_MARGIN);
+  const minY = 66; // clear header
+  const maxY = Math.max(minY, vh - ORB_SIZE - 84); // clear player bar
+
+  if (pos.edge === 'left') {
+    return { x: EDGE_MARGIN, y: minY + clamp(pos.ratio, 0, 1) * (maxY - minY) };
+  }
+  if (pos.edge === 'right') {
+    return { x: maxX, y: minY + clamp(pos.ratio, 0, 1) * (maxY - minY) };
+  }
+  if (pos.edge === 'top') {
+    return { x: minX + clamp(pos.ratio, 0, 1) * (maxX - minX), y: 64 };
+  }
+  return { x: minX + clamp(pos.ratio, 0, 1) * (maxX - minX), y: maxY };
+}
+
+function snapPointToNearestBorder(clientX: number, clientY: number, vw: number, vh: number): BorderPos {
+  const minX = EDGE_MARGIN;
+  const maxX = Math.max(EDGE_MARGIN, vw - ORB_SIZE - EDGE_MARGIN);
+  const minY = 66;
+  const maxY = Math.max(minY, vh - ORB_SIZE - 84);
+
+  const cx = clamp(clientX, minX, maxX);
+  const cy = clamp(clientY, minY, maxY);
+
+  const dLeft = cx - minX;
+  const dRight = maxX - cx;
+  const dTop = cy - minY;
+  const dBottom = maxY - cy;
+
+  const minDist = Math.min(dLeft, dRight, dTop, dBottom);
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+
+  if (minDist === dLeft) return { edge: 'left', ratio: (cy - minY) / spanY };
+  if (minDist === dRight) return { edge: 'right', ratio: (cy - minY) / spanY };
+  if (minDist === dTop) return { edge: 'top', ratio: (cx - minX) / spanX };
+  return { edge: 'bottom', ratio: (cx - minX) / spanX };
+}
+
+function loadBorderPos(): BorderPos {
+  try {
+    const raw = localStorage.getItem(BORDER_POS_KEY);
+    if (!raw) return { edge: 'right', ratio: 0.72 };
+    const parsed = JSON.parse(raw) as Partial<BorderPos>;
+    if (parsed.edge && ['left', 'right', 'top', 'bottom'].includes(parsed.edge) && typeof parsed.ratio === 'number') {
+      return { edge: parsed.edge, ratio: clamp(parsed.ratio, 0, 1) };
+    }
+  } catch {
+    // Ignore restricted storage
+  }
+  return { edge: 'right', ratio: 0.72 };
+}
+
 export default function ExtensionControls() {
   const [extInstalled, setExtInstalled] = useState(false);
   const [extVersion, setExtVersion] = useState<string | null>(null);
@@ -62,10 +135,19 @@ export default function ExtensionControls() {
   const [bridge, setBridge] = useState<BridgeState | null>(null);
   const [miniOpen, setMiniOpen] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
-  const [sessionDismissed, setSessionDismissed] = useState(false);
+  // When user clicks X (not "Don't ask"), collapse prompt into border-locked rounded orb
+  const [collapsedToOrb, setCollapsedToOrb] = useState(false);
+  const [orbPos, setOrbPos] = useState<BorderPos>({ edge: 'right', ratio: 0.72 });
+  const [vp, setVp] = useState<{ w: number; h: number }>({ w: 1280, h: 800 });
   const [pipActive, setPipActive] = useState(false);
 
   const pipWinRef = useRef<Window | null>(null);
+  const dragStateRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0
+  });
 
   const readBridge = useCallback(() => {
     const b = window.__NOAPPMUSIC_BRIDGE__;
@@ -78,9 +160,14 @@ export default function ExtensionControls() {
     setBridge(b.exec(command, value));
   }, []);
 
-  // Detect installed browser extension via dataset + postMessage handshake
   useEffect(() => {
     setMounted(true);
+    setOrbPos(loadBorderPos());
+    setVp({ w: window.innerWidth, h: window.innerHeight });
+
+    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+
     const checkDataset = () => {
       const v = document.documentElement.dataset.noappmusicExt;
       if (v) {
@@ -94,10 +181,13 @@ export default function ExtensionControls() {
       if (e.source !== window || !e.data) return;
       if (e.data.source === 'noappmusic-ext' && e.data.type === 'EXT_PRESENT') {
         setExtInstalled(true);
-        setExtVersion(e.data.version || '1.0.0');
+        setExtVersion(e.data.version || '1.1.0');
       }
     };
-    const onPrefs = () => readBridge();
+    const onPrefs = () => {
+      readBridge();
+      setCollapsedToOrb(false);
+    };
     const onOpenMini = () => {
       setMiniOpen(true);
       readBridge();
@@ -112,6 +202,7 @@ export default function ExtensionControls() {
     const recheck = setTimeout(checkDataset, 800);
 
     return () => {
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('message', onMsg);
       window.removeEventListener('noappmusic:prefs-changed', onPrefs);
       window.removeEventListener('noappmusic:open-mini-tab', onOpenMini);
@@ -126,11 +217,17 @@ export default function ExtensionControls() {
     if (!pw || pw.closed || !bridge) return;
     const d = pw.document;
     const isLight = bridge.theme === 'light';
-    d.body.style.background = isLight ? '#f5f4f0' : '#0c0c0c';
-    d.body.style.color = isLight ? '#111111' : '#f2f1ed';
-    d.documentElement.style.setProperty('--pip-accent', isLight ? '#e84118' : '#ff7a59');
-    d.documentElement.style.setProperty('--pip-rule', isLight ? 'rgba(17,17,17,0.16)' : 'rgba(242,241,237,0.16)');
+    const rootStyle = getComputedStyle(document.documentElement);
+    const liveAccent = rootStyle.getPropertyValue('--accent').trim() || (isLight ? '#e84118' : '#ff7a59');
+    const liveAccentInk = rootStyle.getPropertyValue('--accent-ink').trim() || (isLight ? '#ffffff' : '#0c0c0c');
+
+    d.documentElement.style.setProperty('--pip-bg', isLight ? '#f5f4f0' : '#0c0c0c');
+    d.documentElement.style.setProperty('--pip-ink', isLight ? '#111111' : '#f2f1ed');
     d.documentElement.style.setProperty('--pip-muted', isLight ? '#5e5c56' : '#98958d');
+    d.documentElement.style.setProperty('--pip-rule', isLight ? 'rgba(17,17,17,0.13)' : 'rgba(242,241,237,0.13)');
+    d.documentElement.style.setProperty('--pip-rule-strong', isLight ? 'rgba(17,17,17,0.28)' : 'rgba(242,241,237,0.28)');
+    d.documentElement.style.setProperty('--pip-accent', liveAccent);
+    d.documentElement.style.setProperty('--pip-accent-ink', liveAccentInk);
 
     const img = d.getElementById('pipCover') as HTMLImageElement | null;
     if (img && bridge.cover) img.src = bridge.cover;
@@ -138,10 +235,26 @@ export default function ExtensionControls() {
     if (t) t.textContent = bridge.title;
     const a = d.getElementById('pipArtist');
     if (a) a.textContent = bridge.artist;
-    const pp = d.getElementById('pipPlayBtn');
-    if (pp) pp.textContent = bridge.isPlaying ? '❚❚' : '▶';
-    const bTag = d.getElementById('pipBoostVal');
-    if (bTag) bTag.textContent = `${Math.round(bridge.volumeBoost * 100)}%`;
+
+    const playSvg = d.getElementById('pipPlaySvg');
+    const pauseSvg = d.getElementById('pipPauseSvg');
+    if (playSvg) playSvg.style.display = bridge.isPlaying ? 'none' : 'block';
+    if (pauseSvg) pauseSvg.style.display = bridge.isPlaying ? 'block' : 'none';
+
+    const muteOn = d.getElementById('pipMuteOn');
+    const muteOff = d.getElementById('pipMuteOff');
+    if (muteOn) muteOn.style.display = bridge.muted ? 'none' : 'block';
+    if (muteOff) muteOff.style.display = bridge.muted ? 'block' : 'none';
+
+    d.getElementById('pipShuffleBtn')?.classList.toggle('active', bridge.shuffle);
+    d.getElementById('pipRepeatBtn')?.classList.toggle('active', bridge.repeat !== 'off');
+    d.getElementById('pipMuteBtn')?.classList.toggle('active', bridge.muted);
+
+    d.querySelectorAll('[data-pip-boost]').forEach(el => {
+      const f = Number((el as HTMLElement).dataset.pipBoost);
+      el.classList.toggle('active', Math.abs(bridge.volumeBoost - f) < 0.05);
+    });
+
     const fill = d.getElementById('pipFill') as HTMLElement | null;
     if (fill) {
       const pct = bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
@@ -168,62 +281,225 @@ export default function ExtensionControls() {
 
     try {
       const pw = await window.documentPictureInPicture.requestWindow({
-        width: 332,
-        height: 220
+        width: 300,
+        height: 244
       });
       pipWinRef.current = pw;
       setPipActive(true);
 
       const d = pw.document;
-      d.title = 'NoAppMusic — Mini Player';
-      d.body.style.margin = '0';
-      d.body.style.padding = '14px';
-      d.body.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+      d.title = 'NoAppMusic — Mini Deck';
       d.body.innerHTML = `
         <style>
-          * { box-sizing: border-box; }
-          .row { display:flex; align-items:center; gap:10px; }
-          .cover { width:48px; height:48px; object-fit:cover; border-radius:2px; border:1px solid var(--pip-rule); flex-shrink:0; }
-          .meta { min-width:0; flex:1; }
-          .title { font-weight:700; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          .artist { font-size:11.5px; color:var(--pip-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
-          .bar { height:3px; background:var(--pip-rule); margin:14px 0 4px; cursor:pointer; }
-          .fill { height:100%; width:0%; background:var(--pip-accent); }
-          .times { display:flex; justify-content:space-between; font-size:10px; color:var(--pip-muted); font-family:monospace; }
-          .ctrls { display:flex; align-items:center; justify-content:center; gap:10px; margin-top:12px; }
-          button { background:transparent; color:inherit; border:1px solid var(--pip-rule); border-radius:2px; height:32px; min-width:34px; cursor:pointer; font-size:12px; font-weight:700; padding:0 8px; }
-          button:hover { border-color:var(--pip-accent); color:var(--pip-accent); }
-          #pipPlayBtn { background:var(--pip-accent); border-color:var(--pip-accent); color:#0c0c0c; width:40px; }
-          .tag { font-family:monospace; font-size:10.5px; }
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          html, body {
+            width: 100%;
+            height: 100%;
+            background: var(--pip-bg, #0c0c0c);
+            color: var(--pip-ink, #f2f1ed);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            user-select: none;
+          }
+          .deck {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 100%;
+            padding: 14px 16px;
+            gap: 12px;
+          }
+          .head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--pip-rule);
+          }
+          .eyebrow {
+            font-family: ui-monospace, SFMono-Regular, monospace;
+            font-size: 10px;
+            letter-spacing: 0.7px;
+            text-transform: uppercase;
+            color: var(--pip-accent);
+          }
+          .head-actions { display: flex; gap: 4px; }
+          .icon-btn {
+            width: 26px;
+            height: 26px;
+            border: 1px solid transparent;
+            border-radius: 2px;
+            background: transparent;
+            color: var(--pip-muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+          }
+          .icon-btn:hover { color: var(--pip-ink); background: rgba(128,128,128,0.1); }
+          .icon-btn.active { color: var(--pip-accent); }
+          .track { display: flex; align-items: center; gap: 11px; }
+          .cover {
+            width: 46px;
+            height: 46px;
+            object-fit: cover;
+            border-radius: 2px;
+            border: 1px solid var(--pip-rule);
+            flex-shrink: 0;
+          }
+          .meta { min-width: 0; flex: 1; }
+          .title {
+            font-weight: 700;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+          }
+          .artist {
+            font-size: 11.5px;
+            color: var(--pip-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-top: 2px;
+          }
+          .bar {
+            height: 3px;
+            background: var(--pip-rule-strong);
+            cursor: pointer;
+          }
+          .fill { height: 100%; width: 0%; background: var(--pip-accent); }
+          .times {
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            color: var(--pip-muted);
+            font-family: ui-monospace, SFMono-Regular, monospace;
+            margin-top: 4px;
+          }
+          .ctrls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+          }
+          .play-btn {
+            width: 38px;
+            height: 38px;
+            border-radius: 2px;
+            border: none;
+            background: var(--pip-ink);
+            color: var(--pip-bg);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+          }
+          .play-btn:hover {
+            background: var(--pip-accent);
+            color: var(--pip-accent-ink);
+          }
+          .foot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding-top: 8px;
+            border-top: 1px solid var(--pip-rule);
+          }
+          .boost-group { display: flex; gap: 4px; }
+          .mini-btn {
+            padding: 4px 7px;
+            border: 1px solid var(--pip-rule-strong);
+            border-radius: 2px;
+            background: transparent;
+            color: var(--pip-ink);
+            font-family: ui-monospace, SFMono-Regular, monospace;
+            font-size: 9.5px;
+            font-weight: 700;
+            cursor: pointer;
+          }
+          .mini-btn:hover { border-color: var(--pip-accent); color: var(--pip-accent); }
+          .mini-btn.active {
+            background: var(--pip-ink);
+            border-color: var(--pip-ink);
+            color: var(--pip-bg);
+          }
         </style>
-        <div class="row">
-          <img id="pipCover" class="cover" src="/image/img1.jpg" alt="" />
-          <div class="meta">
-            <div id="pipTitle" class="title">NoAppMusic</div>
-            <div id="pipArtist" class="artist">Local library</div>
+        <div class="deck">
+          <div class="head">
+            <span class="eyebrow">Mini Deck${extVersion ? ` · v${extVersion}` : ''}</span>
+            <div class="head-actions">
+              <button class="icon-btn" id="pipThemeBtn" title="Toggle theme" aria-label="Toggle theme">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+              </button>
+              <button class="icon-btn" id="pipCloseBtn" title="Close" aria-label="Close">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
           </div>
-          <button id="pipThemeBtn" title="Toggle theme">◐</button>
-        </div>
-        <div id="pipBar" class="bar"><div id="pipFill" class="fill"></div></div>
-        <div class="times"><span id="pipCur">0:00</span><span id="pipDur">0:00</span></div>
-        <div class="ctrls">
-          <button id="pipPrevBtn" title="Previous">⏮</button>
-          <button id="pipPlayBtn" title="Play / Pause">▶</button>
-          <button id="pipNextBtn" title="Next">⏭</button>
-          <button id="pipMuteBtn" title="Mute">🔇</button>
-          <button id="pipBoostBtn" class="tag" title="Cycle 100/200/300% boost"><span id="pipBoostVal">100%</span></button>
+
+          <div class="track">
+            <img id="pipCover" class="cover" src="/image/img1.jpg" alt="" />
+            <div class="meta">
+              <div id="pipTitle" class="title">NoAppMusic</div>
+              <div id="pipArtist" class="artist">Local library</div>
+            </div>
+          </div>
+
+          <div>
+            <div id="pipBar" class="bar"><div id="pipFill" class="fill"></div></div>
+            <div class="times"><span id="pipCur">0:00</span><span id="pipDur">0:00</span></div>
+          </div>
+
+          <div class="ctrls">
+            <button class="icon-btn" id="pipShuffleBtn" title="Shuffle" aria-label="Shuffle">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+            </button>
+            <button class="icon-btn" id="pipPrevBtn" title="Previous" aria-label="Previous">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+            </button>
+            <button class="play-btn" id="pipPlayBtn" title="Play / Pause" aria-label="Play or pause">
+              <svg id="pipPlaySvg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="pipPauseSvg" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display:none"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+            <button class="icon-btn" id="pipNextBtn" title="Next" aria-label="Next">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M16 6h2v12h-2zm-10 12l8.5-6L6 6z"/></svg>
+            </button>
+            <button class="icon-btn" id="pipRepeatBtn" title="Repeat" aria-label="Repeat">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </button>
+          </div>
+
+          <div class="foot">
+            <button class="icon-btn" id="pipMuteBtn" title="Mute" aria-label="Mute">
+              <svg id="pipMuteOn" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              <svg id="pipMuteOff" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+            </button>
+            <div class="boost-group">
+              <button class="mini-btn" data-pip-boost="1">100%</button>
+              <button class="mini-btn" data-pip-boost="2">200%</button>
+              <button class="mini-btn" data-pip-boost="3">300%</button>
+            </div>
+            <button class="mini-btn" id="pipCloseBtn2" title="Back to tab">BACK</button>
+          </div>
         </div>
       `;
 
+      d.getElementById('pipShuffleBtn')?.addEventListener('click', () => exec('toggleShuffle'));
       d.getElementById('pipPrevBtn')?.addEventListener('click', () => exec('prev'));
       d.getElementById('pipPlayBtn')?.addEventListener('click', () => exec('playPause'));
       d.getElementById('pipNextBtn')?.addEventListener('click', () => exec('next'));
+      d.getElementById('pipRepeatBtn')?.addEventListener('click', () => exec('cycleRepeat'));
       d.getElementById('pipMuteBtn')?.addEventListener('click', () => exec('toggleMute'));
       d.getElementById('pipThemeBtn')?.addEventListener('click', () => exec('toggleTheme'));
-      d.getElementById('pipBoostBtn')?.addEventListener('click', () => {
-        const cur = window.__NOAPPMUSIC_BRIDGE__?.getState().volumeBoost || 1;
-        const next = cur >= 2.9 ? 1 : cur >= 1.9 ? 3 : 2;
-        exec('setBoost', next);
+      d.getElementById('pipCloseBtn')?.addEventListener('click', () => pw.close());
+      d.getElementById('pipCloseBtn2')?.addEventListener('click', () => {
+        window.focus();
+        pw.close();
+      });
+      d.querySelectorAll('[data-pip-boost]').forEach(btn => {
+        btn.addEventListener('click', () => exec('setBoost', Number((btn as HTMLElement).dataset.pipBoost)));
       });
       d.getElementById('pipBar')?.addEventListener('click', ev => {
         const st = window.__NOAPPMUSIC_BRIDGE__?.getState();
@@ -241,6 +517,64 @@ export default function ExtensionControls() {
       readBridge();
     } catch {
       setMiniOpen(true);
+    }
+  };
+
+  // Pointer drag strictly snapped to viewport borders
+  const onOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      active: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY
+    };
+  };
+
+  const onOrbPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragStateRef.current.active) return;
+    const dx = Math.abs(e.clientX - dragStateRef.current.startX);
+    const dy = Math.abs(e.clientY - dragStateRef.current.startY);
+    if (dx > 4 || dy > 4) {
+      dragStateRef.current.moved = true;
+    }
+    if (dragStateRef.current.moved) {
+      const snapped = snapPointToNearestBorder(
+        e.clientX - ORB_SIZE / 2,
+        e.clientY - ORB_SIZE / 2,
+        window.innerWidth,
+        window.innerHeight
+      );
+      setOrbPos(snapped);
+    }
+  };
+
+  const onOrbPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!dragStateRef.current.active) return;
+    const wasMoved = dragStateRef.current.moved;
+    dragStateRef.current.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+
+    if (wasMoved) {
+      const snapped = snapPointToNearestBorder(
+        e.clientX - ORB_SIZE / 2,
+        e.clientY - ORB_SIZE / 2,
+        window.innerWidth,
+        window.innerHeight
+      );
+      setOrbPos(snapped);
+      try {
+        localStorage.setItem(BORDER_POS_KEY, JSON.stringify(snapped));
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      // Clean click re-opens the extension modal card
+      setCollapsedToOrb(false);
     }
   };
 
@@ -262,22 +596,18 @@ export default function ExtensionControls() {
   const promptEnabled = bridge ? bridge.extPromptEnabled : fallbackPrefs.extPromptEnabled;
   const promptDismissed = bridge ? bridge.extPromptDismissed : fallbackPrefs.extPromptDismissed;
 
-  const showPrompt =
-    mounted &&
-    !extInstalled &&
-    promptEnabled &&
-    !promptDismissed &&
-    !sessionDismissed;
+  const promptEligible = mounted && !extInstalled && promptEnabled && !promptDismissed;
+  const showPrompt = promptEligible && !collapsedToOrb;
+  const showOrb = promptEligible && collapsedToOrb;
 
-  const showMiniTab =
-    Boolean(bridge && bridge.miniTabEnabled && (extInstalled || miniOpen));
+  const showMiniTab = Boolean(bridge && (miniOpen || (bridge.miniTabEnabled && extInstalled)));
+  const pct = bridge && bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
 
-  const pct =
-    bridge && bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
+  const orbCoords = computeSnappedCoords(orbPos, vp.w, vp.h);
 
   return (
     <>
-      {/* Download Prompt Banner (shown only when extension not installed & enabled in Settings) */}
+      {/* Download Prompt Modal Card */}
       {showPrompt && (
         <div
           role="region"
@@ -287,7 +617,7 @@ export default function ExtensionControls() {
             right: 20,
             bottom: 94,
             zIndex: 620,
-            width: 'min(340px, calc(100vw - 32px))',
+            width: 'min(346px, calc(100vw - 32px))',
             background: 'var(--bg-elevated)',
             border: '1px solid var(--rule-strong)',
             boxShadow: 'var(--shadow-lg)',
@@ -308,8 +638,9 @@ export default function ExtensionControls() {
             </div>
             <button
               type="button"
-              onClick={() => setSessionDismissed(true)}
-              aria-label="Close extension prompt"
+              onClick={() => setCollapsedToOrb(true)}
+              title="Minimize to border button"
+              aria-label="Minimize extension prompt"
               className="icon-btn btn-xs"
             >
               <CloseRoundedIcon sx={{ fontSize: 16 }} />
@@ -346,6 +677,12 @@ export default function ExtensionControls() {
             >
               {showGuide ? 'Hide steps' : 'How to install'}
             </button>
+            <Link
+              href="/extension"
+              style={{ fontSize: 11, color: 'var(--text-primary)', textDecoration: 'underline' }}
+            >
+              Details
+            </Link>
             <button
               type="button"
               onClick={() => exec('dismissExtPrompt')}
@@ -355,6 +692,40 @@ export default function ExtensionControls() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Draggable Border-Only Rounded-Full Extension Icon Button */}
+      {showOrb && (
+        <button
+          type="button"
+          onPointerDown={onOrbPointerDown}
+          onPointerMove={onOrbPointerMove}
+          onPointerUp={onOrbPointerUp}
+          title="NoAppMusic Extension (click to open, drag along border)"
+          aria-label="Open extension download prompt"
+          style={{
+            position: 'fixed',
+            left: orbCoords.x,
+            top: orbCoords.y,
+            width: ORB_SIZE,
+            height: ORB_SIZE,
+            borderRadius: '9999px',
+            background: 'var(--ink-solid)',
+            color: 'var(--ink-contrast)',
+            border: '2px solid var(--accent)',
+            boxShadow: 'var(--shadow-lg)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'grab',
+            touchAction: 'none',
+            userSelect: 'none',
+            zIndex: 625,
+            transition: dragStateRef.current.active ? 'none' : 'left 180ms ease, top 180ms ease'
+          }}
+        >
+          <ExtensionRoundedIcon sx={{ fontSize: 21 }} />
+        </button>
       )}
 
       {/* Small Floating Mini Tab in Main Window (when extension is installed & toggled on in Settings) */}

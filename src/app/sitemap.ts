@@ -14,6 +14,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date('2026-12-22'),
       changeFrequency: 'monthly',
       priority: 0.8
+    },
+    {
+      url: 'https://noappmusic.online/extension',
+      lastModified: new Date('2026-12-23'),
+      changeFrequency: 'monthly',
+      priority: 0.8
     }
   ];
 }

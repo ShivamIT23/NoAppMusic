@@ -14,6 +14,7 @@ import KeyboardRoundedIcon from '@mui/icons-material/KeyboardRounded';
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded';
 import MenuRoundedIcon from '@mui/icons-material/MenuRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
+import ExtensionRoundedIcon from '@mui/icons-material/ExtensionRounded';
 import WorkspacePremiumRoundedIcon from '@mui/icons-material/WorkspacePremiumRounded';
 
 export default function HeaderOverflowMenu() {
@@ -96,6 +97,20 @@ export default function HeaderOverflowMenu() {
           </ListItemIcon>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             Add Audio Files
+          </Typography>
+        </MenuItem>
+
+        <MenuItem
+          component={Link}
+          href="/extension"
+          onClick={() => setAnchorEl(null)}
+          sx={{ borderRadius: 2, py: 1.05 }}
+        >
+          <ListItemIcon>
+            <ExtensionRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            Browser Extension
           </Typography>
         </MenuItem>
 

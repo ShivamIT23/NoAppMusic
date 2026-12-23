@@ -4950,7 +4950,9 @@
   $('vizPanelBtn').addEventListener('click', () => openRightPanel('viz'));
   $('closeRightPanelBtn').addEventListener('click', closeRightPanel);
   $('eqBtn').addEventListener('click', openEqModal);
-  $('fullscreenBtn').addEventListener('click', openFullscreen);
+  $('fullscreenBtn').addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('noappmusic:open-mini-tab'));
+  });
 
   $('muteBtn').addEventListener('click', () => {
     state.muted = !state.muted;
