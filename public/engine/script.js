@@ -770,10 +770,117 @@
     audio.pause();
     updatePlayerUI();
   };
+  // =========================================================================
+  // Media Session API (Mobile Notification Shade & Lock-Screen Controls)
+  // =========================================================================
+  let lastMediaTrackKey = '';
+  let lastMediaPosTick = 0;
+  let mediaHandlersBound = false;
+
+  function resolveMediaArtwork(coverUrl) {
+    const fallback = [
+      { src: `${location.origin}/image/icon-192.png`, sizes: '192x192', type: 'image/png' },
+      { src: `${location.origin}/image/icon-512.png`, sizes: '512x512', type: 'image/png' }
+    ];
+    if (!coverUrl) return fallback;
+    const s = String(coverUrl);
+    // Android/iOS notifications often ignore inline SVG data URLs
+    if (s.startsWith('data:image/svg+xml')) return fallback;
+    try {
+      const abs = new URL(s, location.origin).href;
+      const mime = /\.png(\?|$)/i.test(abs) ? 'image/png' : (/\.webp(\?|$)/i.test(abs) ? 'image/webp' : 'image/jpeg');
+      return [
+        { src: abs, sizes: '512x512', type: mime },
+        ...fallback
+      ];
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function bindMediaSessionHandlers() {
+    if (mediaHandlersBound || !('mediaSession' in navigator)) return;
+    mediaHandlersBound = true;
+    const ms = navigator.mediaSession;
+    const safeSet = (action, handler) => {
+      try { ms.setActionHandler(action, handler); } catch (e) {}
+    };
+    safeSet('play', () => {
+      if (!audio.isPlaying) togglePlayPause();
+    });
+    safeSet('pause', () => {
+      if (audio.isPlaying) togglePlayPause();
+    });
+    safeSet('stop', () => {
+      audio.pause();
+      updatePlayerUI();
+    });
+    safeSet('previoustrack', () => prevTrack());
+    safeSet('nexttrack', () => nextTrack(false));
+    safeSet('seekbackward', details => {
+      const offset = (details && details.seekOffset) || 10;
+      const next = Math.max(0, audio.getCurrentTime() - offset);
+      audio.seek(next);
+      updateMediaPositionState(next, audio.getDuration());
+    });
+    safeSet('seekforward', details => {
+      const offset = (details && details.seekOffset) || 10;
+      const dur = audio.getDuration() || 0;
+      const next = Math.min(dur, audio.getCurrentTime() + offset);
+      audio.seek(next);
+      updateMediaPositionState(next, dur);
+    });
+    safeSet('seekto', details => {
+      if (!details || typeof details.seekTime !== 'number') return;
+      audio.seek(details.seekTime);
+      updateMediaPositionState(details.seekTime, audio.getDuration());
+    });
+  }
+
+  function updateMediaPositionState(cur, dur) {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    if (!isFinite(dur) || dur <= 0) return;
+    const pos = Math.max(0, Math.min(dur, Number(cur) || 0));
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: state.playbackRate || 1,
+        position: pos
+      });
+    } catch (e) {}
+  }
+
+  function syncMediaSession(track) {
+    if (!('mediaSession' in navigator)) return;
+    bindMediaSessionHandlers();
+    const ms = navigator.mediaSession;
+    try {
+      ms.playbackState = audio.isPlaying ? 'playing' : 'paused';
+    } catch (e) {}
+    if (!track || typeof MediaMetadata === 'undefined') return;
+    const artist = trackArtistName(track);
+    const album = trackAlbumName(track) || 'NoAppMusic';
+    const key = `${track.id}|${track.title}|${artist}|${album}|${track.cover || ''}`;
+    if (key === lastMediaTrackKey) return;
+    lastMediaTrackKey = key;
+    try {
+      ms.metadata = new MediaMetadata({
+        title: track.title || 'NoAppMusic',
+        artist: artist || 'Local Artist',
+        album,
+        artwork: resolveMediaArtwork(track.cover)
+      });
+    } catch (e) {}
+  }
+
   audio.onTimeUpdate = (cur, dur) => {
     updateProgressUI(cur, dur);
     syncLyricsHighlight(cur);
     const now = performance.now();
+    if (audio.isPlaying && now - lastMediaPosTick >= 1000) {
+      lastMediaPosTick = now;
+      updateMediaPositionState(cur, dur);
+    }
     if (audio.isPlaying && now - runtime.lastStatTick >= 5000) {
       runtime.lastStatTick = now;
       state.stats.totalSeconds += 5;
@@ -811,6 +918,7 @@
       const liked = state.likedIds.includes(t.id);
       $('playerLikeBtn').classList.toggle('liked', liked);
       document.title = (audio.isPlaying ? '▶ ' : '') + `${t.title} • ${arName} — NoAppMusic`;
+      syncMediaSession(t);
     }
 
     $('playIcon').classList.toggle('hidden', audio.isPlaying);

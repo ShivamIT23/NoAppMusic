@@ -39,11 +39,29 @@
   }
 }
 
+@media (max-width: 820px) {
+  ::view-transition-new(root) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: slide-left-reveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes slide-left-reveal {
+  0% {
+    clip-path: inset(0 0 0 100%);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-new(root) {
     animation: none;
     -webkit-mask-image: none;
     mask-image: none;
+    clip-path: none;
   }
 }
 
@@ -119,5 +137,18 @@
 
   img {
     display: block;
+  }
+
+  /* Tactile 0.02 inward press bounce on buttons (uses `scale` so existing transforms stay intact) */
+  button:not(:disabled) {
+    transition: scale 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  button:not(:disabled):active {
+    scale: 0.98;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button:not(:disabled):active {
+      scale: 1;
+    }
   }
 }

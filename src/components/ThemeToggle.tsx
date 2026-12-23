@@ -55,11 +55,27 @@ export const VIEW_TRANSITION_INK_STYLES = `
     mask-position: 100% 0%;
   }
 }
+@media (max-width: 820px) {
+  ::view-transition-new(root) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: slide-left-reveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+@keyframes slide-left-reveal {
+  0% {
+    clip-path: inset(0 0 0 100%);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-new(root) {
     animation: none;
     -webkit-mask-image: none;
     mask-image: none;
+    clip-path: none;
   }
 }
 `;
@@ -275,13 +291,13 @@ export function ThemeToggle({
         <LightModeRoundedIcon
           id="themeSunIcon"
           sx={{ fontSize: 18 }}
-          className="shrink-0 transition-transform duration-200 group-hover/button:rotate-45"
+          className="shrink-0 transition-transform duration-200 [@media(hover:hover)]:group-hover/button:rotate-45"
         />
       ) : (
         <DarkModeRoundedIcon
           id="themeMoonIcon"
           sx={{ fontSize: 18 }}
-          className="shrink-0 transition-transform duration-200 group-hover/button:-rotate-12"
+          className="shrink-0 transition-transform duration-200 [@media(hover:hover)]:group-hover/button:-rotate-12"
         />
       )}
       {showLabel && (

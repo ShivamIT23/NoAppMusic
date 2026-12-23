@@ -224,30 +224,35 @@
   color: var(--text-secondary);
 }
 
-/* Editorial Ruled Index List for Quick Access (Unmistakably NOT Spotify 3x2!) */
+/* Tactile 3D Quick Access Boxes */
 .quick-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 44px;
-  row-gap: 0;
+  gap: 14px 18px;
   margin-bottom: 52px;
-  border-top: 1px solid var(--rule);
 }
 .quick-card {
   display: flex;
   align-items: center;
   gap: 16px;
   height: 78px;
-  padding: 0 4px;
-  border-bottom: 1px solid var(--rule);
-  background: transparent;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  box-shadow: var(--depth-card);
   cursor: pointer;
   text-align: left;
-  transition: padding-left var(--transition), background var(--transition);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color var(--transition);
 }
 .quick-card:hover {
-  padding-left: 10px;
-  background: var(--bg-tint);
+  transform: translate(-1px, -1px);
+  border-color: var(--rule-strong);
+  box-shadow: var(--depth-card-hover);
+}
+.quick-card:active {
+  transform: translate(0, 0);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 .quick-card img {
   width: 50px;
@@ -255,6 +260,8 @@
   border-radius: 2px;
   object-fit: cover;
   flex-shrink: 0;
+  border: 1px solid var(--rule);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 .quick-card-title {
   font-family: var(--font-display);
@@ -318,19 +325,31 @@
   color: var(--accent);
 }
 
-/* Gallery Print Media Grid (Sharp Sleeves, Minimal Frame) */
+/* Gallery Print Media Boxes with Subtle 3D Vinyl-Sleeve Depth */
 .card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 28px 22px;
 }
 .media-card {
-  background: transparent;
-  padding: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 12px 12px 14px;
+  box-shadow: var(--depth-card);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  transition: opacity var(--transition);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color var(--transition);
+}
+.media-card:hover {
+  transform: translate(-1px, -2px);
+  border-color: var(--rule-strong);
+  box-shadow: var(--depth-card-hover);
+}
+.media-card:active {
+  transform: translate(0, 0);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 .media-card-art-wrap {
   position: relative;
@@ -338,6 +357,7 @@
   border-radius: 2px;
   overflow: hidden;
   border: 1px solid var(--rule);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.14);
   aspect-ratio: 1 / 1;
   background: var(--bg-elevated);
 }
@@ -406,15 +426,19 @@
 .genre-tile {
   position: relative;
   height: 140px;
-  border-radius: 2px;
+  border-radius: 3px;
   padding: 18px;
   overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--depth-card);
   cursor: pointer;
   text-align: left;
-  transition: filter var(--transition);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1), filter var(--transition);
 }
 .genre-tile:hover {
-  filter: contrast(1.08) brightness(1.05);
+  transform: translate(-1px, -2px);
+  box-shadow: var(--depth-card-hover);
+  filter: contrast(1.04) brightness(1.03);
 }
 .genre-tile h3 {
   font-family: var(--font-display);
@@ -444,14 +468,18 @@
 }
 .top-result-card {
   border: 1px solid var(--rule);
+  border-radius: 3px;
   background: var(--bg-elevated);
+  box-shadow: var(--depth-card);
   padding: 24px;
   position: relative;
   cursor: pointer;
-  transition: border-color var(--transition);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color var(--transition);
 }
 .top-result-card:hover {
-  border-color: var(--text-primary);
+  transform: translate(-1px, -2px);
+  border-color: var(--rule-strong);
+  box-shadow: var(--depth-card-hover);
 }
 .top-result-card img {
   width: 96px;
@@ -521,6 +549,12 @@
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--rule);
+  box-shadow: var(--depth-cover);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.detail-cover:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--depth-cover-hover);
 }
 .detail-cover.round {
   border-radius: 50%;
@@ -1203,12 +1237,20 @@
   gap: 14px;
   padding: 18px;
   border: 1px solid var(--rule);
+  border-radius: 3px;
   background: var(--bg-elevated);
+  box-shadow: var(--depth-card);
   cursor: pointer;
-  transition: border-color var(--transition);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color var(--transition);
 }
 .folder-card:hover {
-  border-color: var(--text-primary);
+  transform: translate(-1px, -2px);
+  border-color: var(--rule-strong);
+  box-shadow: var(--depth-card-hover);
+}
+.folder-card:active {
+  transform: translate(0, 0);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 .folder-card.active {
   border-color: var(--accent);
