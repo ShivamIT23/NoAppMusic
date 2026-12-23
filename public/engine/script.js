@@ -407,9 +407,13 @@
     document.documentElement.removeAttribute('data-theme');
   }
 
-  // Toast helper
+  // Toast helper (capped at 3 visible toasts at once)
   function toast(msg, kind = '') {
     const stack = document.getElementById('toastStack');
+    if (!stack) return;
+    while (stack.children.length >= 3) {
+      stack.firstElementChild.remove();
+    }
     const el = document.createElement('div');
     el.className = 'toast' + (kind ? ' ' + kind : '');
     el.textContent = msg;
