@@ -11,27 +11,27 @@ interface ThemeState {
 
 function getContrastHex(hex: string): string {
   const clean = hex.replace('#', '');
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#06140c';
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#ffffff';
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.55 ? '#07120c' : '#ffffff';
+  return luminance > 0.62 ? '#0d0c14' : '#ffffff';
 }
 
 function readDomTheme(): ThemeState {
   if (typeof document === 'undefined') {
-    return { mode: 'dark', accent: '#1ed760' };
+    return { mode: 'dark', accent: '#e84118' };
   }
   const root = document.documentElement;
   const mode = root.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
   const rawAccent = getComputedStyle(root).getPropertyValue('--accent').trim();
-  const accent = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#1ed760';
+  const accent = /^#[0-9a-fA-F]{6}$/.test(rawAccent) ? rawAccent : '#e84118';
   return { mode, accent };
 }
 
 export default function ThemeRegistry({ children }: { children: ReactNode }) {
-  const [themeState, setThemeState] = useState<ThemeState>({ mode: 'dark', accent: '#1ed760' });
+  const [themeState, setThemeState] = useState<ThemeState>({ mode: 'dark', accent: '#e84118' });
 
   useEffect(() => {
     setThemeState(readDomTheme());
@@ -63,35 +63,41 @@ export default function ThemeRegistry({ children }: { children: ReactNode }) {
           contrastText
         },
         background: {
-          default: isLight ? '#f4f4f5' : '#09090b',
-          paper: isLight ? '#ffffff' : '#161618'
+          default: isLight ? '#f5f4f0' : '#0c0c0c',
+          paper: isLight ? '#ffffff' : '#141414'
         },
         text: {
-          primary: isLight ? '#111111' : '#f4f4f5',
-          secondary: isLight ? '#52525b' : '#a1a1aa'
+          primary: isLight ? '#111111' : '#f2f1ed',
+          secondary: isLight ? '#5f5d57' : '#96938c'
         },
-        divider: isLight ? 'rgba(0,0,0,0.09)' : 'rgba(255,255,255,0.1)'
+        divider: isLight ? 'rgba(17,17,17,0.12)' : 'rgba(242,241,237,0.12)'
       },
       shape: {
-        borderRadius: 12
+        borderRadius: 4
       },
       typography: {
         fontFamily:
-          "var(--font-plus-jakarta-sans), 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+          "var(--font-plus-jakarta-sans), 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        h1: { fontFamily: "var(--font-instrument-serif), 'Instrument Serif', Georgia, serif" },
+        h2: { fontFamily: "var(--font-instrument-serif), 'Instrument Serif', Georgia, serif" },
+        h3: { fontFamily: "var(--font-instrument-serif), 'Instrument Serif', Georgia, serif" },
+        h4: { fontFamily: "var(--font-plus-jakarta-sans), sans-serif" },
+        h5: { fontFamily: "var(--font-plus-jakarta-sans), sans-serif" },
+        h6: { fontFamily: "var(--font-plus-jakarta-sans), sans-serif" },
         button: {
           textTransform: 'none',
-          fontWeight: 700
+          fontWeight: 600
         }
       },
       components: {
         MuiDialog: {
           styleOverrides: {
             paper: {
-              borderRadius: 20,
-              border: isLight ? '1px solid rgba(0,0,0,0.08)' : '1px solid rgba(255,255,255,0.1)',
+              borderRadius: 2,
+              border: isLight ? '1px solid rgba(17,17,17,0.22)' : '1px solid rgba(242,241,237,0.22)',
               backgroundImage: 'none',
               boxShadow: isLight
-                ? '0 24px 64px rgba(0,0,0,0.16)'
+                ? '0 24px 64px rgba(17,17,17,0.16)'
                 : '0 24px 64px rgba(0,0,0,0.68)'
             }
           }
@@ -99,8 +105,8 @@ export default function ThemeRegistry({ children }: { children: ReactNode }) {
         MuiBackdrop: {
           styleOverrides: {
             root: {
-              backdropFilter: 'blur(6px)',
-              backgroundColor: isLight ? 'rgba(15, 23, 42, 0.36)' : 'rgba(0, 0, 0, 0.68)'
+              backdropFilter: 'none',
+              backgroundColor: isLight ? 'rgba(17, 17, 17, 0.36)' : 'rgba(0, 0, 0, 0.72)'
             }
           }
         },
@@ -110,10 +116,10 @@ export default function ThemeRegistry({ children }: { children: ReactNode }) {
           },
           styleOverrides: {
             root: {
-              borderRadius: 999,
+              borderRadius: 2,
               padding: '9px 20px',
-              fontSize: 14,
-              fontWeight: 700
+              fontSize: 13.5,
+              fontWeight: 600
             },
             sizeLarge: {
               padding: '11px 24px',

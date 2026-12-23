@@ -34,16 +34,16 @@ export default function HeaderOverflowMenu() {
 
   return (
     <>
-      <Tooltip title="More menu" arrow>
+      <Tooltip title="More options (Add Files, Pricing, Shortcuts)" arrow>
         <button
           type="button"
           className="icon-btn header-menu-trigger"
-          aria-label="Open navigation menu"
+          aria-label="Open more options menu"
           aria-haspopup="menu"
           aria-expanded={Boolean(anchorEl)}
           onClick={e => openMenu(e.currentTarget)}
         >
-          <MenuRoundedIcon sx={{ fontSize: 22 }} />
+          <MenuRoundedIcon sx={{ fontSize: 21 }} />
         </button>
       </Tooltip>
 
@@ -56,7 +56,6 @@ export default function HeaderOverflowMenu() {
         slotProps={{ paper: { sx: { minWidth: 220, mt: 1, p: 0.75 } } }}
       >
         <MenuItem
-          className="hm-show-sm"
           onClick={() => triggerById('mobileSidebarToggleBtn')}
           sx={{ borderRadius: 2, py: 1.05 }}
         >
@@ -64,7 +63,7 @@ export default function HeaderOverflowMenu() {
             <LibraryMusicRoundedIcon fontSize="small" />
           </ListItemIcon>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
-            Your Library (Sidebar)
+            Playlists &amp; Library Drawer
           </Typography>
         </MenuItem>
 

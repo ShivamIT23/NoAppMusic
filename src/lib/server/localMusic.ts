@@ -14,7 +14,6 @@ export const AUDIO_MIME: Record<string, string> = {
   '.ogg': 'audio/ogg',
   '.opus': 'audio/opus',
   '.m4a': 'audio/mp4',
-  '.mp4': 'audio/mp4',
   '.flac': 'audio/flac',
   '.aac': 'audio/aac',
   '.webm': 'audio/webm',

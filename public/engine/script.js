@@ -88,7 +88,8 @@
       normalize: true,
       autoplay: true,
       theme: 'dark', // 'dark' | 'light'
-      accentColor: '#1ed760',
+      accentColor: '#e84118',
+      uiVersion: 3,
       sidebarCollapsed: false,
       libraryViewMode: 'list', // 'list' | 'grid'
       libraryFilter: 'all',
@@ -107,9 +108,14 @@
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (!raw) return getDefaultState();
       const parsed = JSON.parse(raw);
-      return Object.assign(getDefaultState(), parsed, {
+      const merged = Object.assign(getDefaultState(), parsed, {
         stats: Object.assign(getDefaultState().stats, parsed.stats || {})
       });
+      if (parsed.uiVersion !== 3 && (!parsed.accentColor || ['#1ed760', '#ff5c35'].includes(parsed.accentColor.toLowerCase()))) {
+        merged.accentColor = '#e84118';
+      }
+      merged.uiVersion = 3;
+      return merged;
     } catch (e) {
       return getDefaultState();
     }
@@ -304,24 +310,60 @@
     return getAlbum(t ? t.albumId : 'local-al').title;
   }
 
-  // Apply custom accent color & black/white theme
+  // Paired accent palette: rich tones on Light paper, lighter high-contrast shades in Dark mode
+  const ACCENT_PAIRS = [
+    { name: 'Vermilion', light: '#e84118', dark: '#ff7a59' },
+    { name: 'Ink / Chalk', light: '#111111', dark: '#f2f1ed' },
+    { name: 'Cobalt', light: '#0055ff', dark: '#60a5fa' },
+    { name: 'Teal', light: '#0f766e', dark: '#2dd4bf' },
+    { name: 'Amber', light: '#b45309', dark: '#fbbf24' },
+    { name: 'Crimson', light: '#be123c', dark: '#fb7185' }
+  ];
+
   function shadeHex(hex, factor) {
-    const clean = String(hex || '#1ed760').replace('#', '');
-    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#12853b';
+    const clean = String(hex || '#e84118').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#b82d0c';
     const r = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
     const g = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
     const b = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
     return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
   }
+  function mixHexWithWhite(hex, amount) {
+    const clean = String(hex || '#e84118').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#ff7a59';
+    const r = Math.round(parseInt(clean.slice(0, 2), 16) + (255 - parseInt(clean.slice(0, 2), 16)) * amount);
+    const g = Math.round(parseInt(clean.slice(2, 4), 16) + (255 - parseInt(clean.slice(2, 4), 16)) * amount);
+    const b = Math.round(parseInt(clean.slice(4, 6), 16) + (255 - parseInt(clean.slice(4, 6), 16)) * amount);
+    return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+  }
+  function resolveAccentForTheme(baseColor, isLight = state.theme === 'light') {
+    const low = String(baseColor || '#e84118').toLowerCase();
+    const pair = ACCENT_PAIRS.find(p => p.light.toLowerCase() === low || p.dark.toLowerCase() === low);
+    if (pair) return isLight ? pair.light : pair.dark;
+    // Fallback for any custom saved color: automatically lift it in dark mode
+    return isLight ? low : mixHexWithWhite(low, 0.36);
+  }
   function applyAccent(color) {
     const root = document.documentElement;
-    root.style.setProperty('--accent', color);
-    root.style.setProperty('--accent-hover', color);
-    root.style.setProperty('--accent-dim', color + '2e');
-    root.style.setProperty('--accent-soft', color + '1f');
-    root.style.setProperty('--accent-border', color + '59');
-    root.style.setProperty('--accent-subtle', color + '0d');
-    root.style.setProperty('--accent-text-light', shadeHex(color, 0.58));
+    const isLight = state.theme === 'light';
+    const resolved = resolveAccentForTheme(color, isLight);
+    const clean = resolved.replace('#', '');
+    let ink = '#ffffff';
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      if ((0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.58) ink = '#0c0c0c';
+    }
+    root.style.setProperty('--accent', resolved);
+    root.style.setProperty('--accent-hover', isLight ? shadeHex(resolved, 0.88) : mixHexWithWhite(resolved, 0.16));
+    root.style.setProperty('--accent-ink', ink);
+    root.style.setProperty('--accent-dim', resolved + '2e');
+    root.style.setProperty('--accent-soft', resolved + '1f');
+    root.style.setProperty('--accent-border', resolved + '66');
+    root.style.setProperty('--accent-subtle', resolved + '12');
+    root.style.setProperty('--accent-glow', `0 8px 28px ${resolved}48`);
+    root.style.setProperty('--accent-text-light', shadeHex(resolved, 0.72));
   }
   function updateThemeUI() {
     const isLight = state.theme === 'light';
@@ -335,7 +377,7 @@
     if (sun) sun.classList.toggle('hidden', isLight);
     if (moon) moon.classList.toggle('hidden', !isLight);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', isLight ? '#f2f2f2' : '#121212');
+    if (meta) meta.setAttribute('content', isLight ? '#f5f4f0' : '#0c0c0c');
   }
   function applyTheme(theme) {
     state.theme = theme === 'light' ? 'light' : 'dark';
@@ -345,6 +387,7 @@
       document.documentElement.removeAttribute('data-theme');
     }
     updateThemeUI();
+    applyAccent(state.accentColor);
     const amb = document.getElementById('ambientBg');
     if (amb) {
       setAmbient(runtime.lastAmbientColor);
@@ -469,11 +512,7 @@
     if (!el) return;
     const c = color || state.accentColor;
     runtime.lastAmbientColor = c;
-    if (state.theme === 'light') {
-      el.style.background = `linear-gradient(180deg, ${c}30 0%, ${c}10 48%, rgba(255,255,255,0) 100%)`;
-    } else {
-      el.style.background = `linear-gradient(180deg, ${c}55 0%, ${c}18 48%, rgba(18,18,18,0) 100%)`;
-    }
+    el.style.background = `linear-gradient(180deg, ${c}22 0%, transparent 100%)`;
   }
 
   // Greeting by time of day
@@ -1064,10 +1103,10 @@
           <div class="local-hero-badge-row">
             ${modeBadge}
           </div>
-          <h2>Play your local music folders. Anytime, offline.</h2>
+          <h2>Play your music.<br><em>Without the noise.</em></h2>
           <p>${runtime.serverMode
-            ? 'Connected to your local NoAppMusic server. Stream songs directly from your hard drive with instant seeking, 5-band EQ, and live visualizer — nothing is ever uploaded.'
-            : 'Open any folder on your computer or drag &amp; drop audio files anywhere onto this window. Songs stay on your device, play offline, and run through the live 5-band EQ &amp; visualizer.'
+            ? 'Stream songs directly from your computer with instant seeking, equalizer, and lyrics — nothing is ever uploaded.'
+            : 'Pick a folder or drop audio files anywhere on this window. Works offline right in your browser.'
           }</p>
           <div class="local-hero-actions">
             <button class="btn-primary" id="localOpenFolderBtn">${localFolders.length ? '+ Open Another Folder' : 'Open Music Folder'}</button>
@@ -1289,7 +1328,7 @@
       `;
     }
 
-    mainContent.innerHTML = `${pills}<h1 class="greeting-heading">${esc(getGreeting())}</h1>${heroHtml}${quickHtml}${bodyHtml}`;
+    mainContent.innerHTML = `<div class="home-header-row"><h1 class="greeting-heading">${esc(getGreeting())}</h1>${pills}</div>${heroHtml}${quickHtml}${bodyHtml}`;
   }
 
   function renderSearchView() {
@@ -1725,7 +1764,7 @@
       navigate({ view: 'home' });
       return;
     }
-    setAmbient(pl.color || '#1ed760');
+    setAmbient(pl.color || '#ff5c35');
     const tracks = pl.trackIds.map(getTrack).filter(Boolean);
     const totalSec = tracks.reduce((s, t) => s + (t.duration || 0), 0);
     const allCandidates = allTracks().filter(t => !pl.trackIds.includes(t.id));
@@ -1810,7 +1849,7 @@
     const trackIds = DATA.TRACKS.filter(t => t.albumId === al.id).map(t => t.id);
     const saved = state.savedAlbumIds.includes(al.id);
     const totalSec = trackIds.map(getTrack).filter(Boolean).reduce((s, t) => s + (t.duration || 0), 0);
-    setAmbient(al.color || '#1ed760');
+    setAmbient(al.color || '#ff5c35');
 
     mainContent.innerHTML = `
       ${renderBackButton()}
@@ -1843,7 +1882,7 @@
     const tracks = DATA.TRACKS.filter(t => t.artistId === a.id);
     const albums = DATA.ALBUMS.filter(al => al.artistId === a.id);
     const following = state.followedArtistIds.includes(a.id);
-    setAmbient(a.color || '#1ed760');
+    setAmbient(a.color || '#ff5c35');
 
     const shownTracks = runtime.artistShowAll ? tracks : tracks.slice(0, 5);
 
@@ -1898,7 +1937,7 @@
   };
 
   function renderGenreView(genreId) {
-    const cat = DATA.CATEGORIES.find(c => c.id === genreId) || { id: genreId, name: genreId, color: '#1ed760' };
+    const cat = DATA.CATEGORIES.find(c => c.id === genreId) || { id: genreId, name: genreId, color: '#ff5c35' };
     if (genreId === 'Local') {
       renderLocalView();
       return;
@@ -1986,7 +2025,8 @@
 
   function renderSettingsView() {
     setAmbient('#334155');
-    const accents = ['#1ed760', '#38bdf8', '#f43f5e', '#a855f7', '#f59e0b', '#ec4899'];
+    const isLight = state.theme === 'light';
+    const activeLow = String(state.accentColor || '#e84118').toLowerCase();
     const swStatusText = runtime.swState === 'ready'
       ? 'Cached & ready for offline launch'
       : (runtime.swState === 'unsupported'
@@ -2014,9 +2054,13 @@
           <button class="toggle-switch ${state.theme === 'light' ? 'on' : ''}" id="toggleThemeBtn" aria-label="Toggle white theme"></button>
         </div>
         <div class="settings-row">
-          <div><h4>Accent Theme Color</h4><p>Personalize your active highlights, progress bars, and play buttons</p></div>
-          <div style="display:flex;gap:8px">
-            ${accents.map(c => `<button data-set-accent="${c}" style="width:26px;height:26px;border-radius:50%;background:${c};border:2px solid ${state.accentColor === c ? 'var(--text-primary)' : 'transparent'}"></button>`).join('')}
+          <div><h4>Accent Theme Color</h4><p>Automatically shows ${isLight ? 'rich editorial tones in light mode' : 'lighter, high-contrast shades in dark mode'}</p></div>
+          <div style="display:flex;gap:9px;align-items:center">
+            ${ACCENT_PAIRS.map(p => {
+              const displayHex = isLight ? p.light : p.dark;
+              const isSelected = activeLow === p.light.toLowerCase() || activeLow === p.dark.toLowerCase();
+              return `<button type="button" data-set-accent="${p.light}" title="${esc(p.name)}" aria-label="${esc(p.name)} accent color" style="width:26px;height:26px;border-radius:50%;background:${displayHex};border:2px solid ${isSelected ? 'var(--text-primary)' : 'var(--rule-strong)'};box-shadow:${isSelected ? '0 0 0 2px var(--bg-black), 0 0 0 4px var(--text-primary)' : 'none'}"></button>`;
+            }).join('')}
           </div>
         </div>
         <div class="settings-row">
@@ -2402,7 +2446,7 @@
 
     const freq = audio.getFrequencyData();
     const wave = audio.getTimeDomainData();
-    const accent = state.accentColor || '#1ed760';
+    const accent = state.accentColor || '#ff5c35';
     const mode = state.vizStyle || 'bars';
 
     if (mode === 'bars') {
@@ -2520,7 +2564,7 @@
     $('fsCover').src = t.cover;
     $('fsTitle').textContent = t.title;
     $('fsArtist').textContent = trackArtistName(t);
-    $('fsBackdrop').style.background = `radial-gradient(circle at 30% 30%, ${t.color || state.accentColor}99, #080808 70%)`;
+    $('fsBackdrop').style.background = `radial-gradient(circle at 30% 30%, ${t.color || state.accentColor}66, #0c0c0c 72%)`;
     const lv = $('fsLyricsView');
     const info = getEffectiveLyrics(t);
     if (info.loading) {

@@ -240,9 +240,7 @@ export default function PricingClient({
         style={{
           position: 'sticky',
           top: 0,
-          zIndex: 50,
-          background: 'var(--bg-black)',
-          borderBottom: '1px solid var(--bg-tint)'
+          zIndex: 50
         }}
       >
         <div className="topbar-left flex items-center gap-3">

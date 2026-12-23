@@ -27,6 +27,11 @@
     color: inherit;
   }
 
+  /* Subtle hairline fix for crisp dark/light contrast */
+  html {
+    background: var(--bg-black);
+  }
+
   :where(button):not([class*="Mui"]) {
     background: none;
     border: none;

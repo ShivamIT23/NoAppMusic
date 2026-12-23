@@ -1,47 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="NoAppMusic logo">
-  <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#13261d"/>
-      <stop offset="55%" stop-color="#0b1410"/>
-      <stop offset="100%" stop-color="#060a08"/>
-    </linearGradient>
-    <radialGradient id="glowGrad" cx="50%" cy="28%" r="60%">
-      <stop offset="0%" stop-color="#1ed760" stop-opacity="0.34"/>
-      <stop offset="100%" stop-color="#1ed760" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="folderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6ee7b7"/>
-      <stop offset="48%" stop-color="#1ed760"/>
-      <stop offset="100%" stop-color="#10a347"/>
-    </linearGradient>
-    <linearGradient id="tabGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#15803d"/>
-    </linearGradient>
-    <linearGradient id="sheenGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Rounded squircle app icon -->
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgGrad)"/>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#glowGrad)"/>
-  <rect x="20" y="20" width="472" height="472" rx="108" fill="none" stroke="#1ed760" stroke-opacity="0.38" stroke-width="8"/>
-
-  <!-- Folder back tab -->
-  <path d="M96 164 C96 138 116 120 142 120 L214 120 C229 120 242 127 251 139 L268 162 L370 162 C396 162 416 182 416 208 L416 240 L96 240 Z" fill="url(#tabGrad)"/>
-
-  <!-- Folder front body -->
-  <rect x="96" y="176" width="320" height="218" rx="34" fill="url(#folderGrad)"/>
-
-  <!-- Soft top gloss across folder front -->
-  <rect x="96" y="176" width="320" height="90" rx="34" fill="url(#sheenGrad)"/>
-
-  <!-- Balanced waveform bars + bold play triangle -->
-  <rect x="142" y="264" width="18" height="46" rx="9" fill="#09150f" fill-opacity="0.88"/>
-  <rect x="170" y="246" width="18" height="82" rx="9" fill="#09150f" fill-opacity="0.92"/>
-  <path d="M214 231 C214 223.4 222.4 218.7 228.9 222.7 L316 276 C322.1 279.8 322.1 288.8 316 292.6 L228.9 345.9 C222.4 349.9 214 345.2 214 337.6 Z" fill="#09150f"/>
-  <rect x="334" y="246" width="18" height="82" rx="9" fill="#09150f" fill-opacity="0.92"/>
-  <rect x="362" y="264" width="18" height="46" rx="9" fill="#09150f" fill-opacity="0.88"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="NoAppMusic logo">
+  <rect width="64" height="64" fill="#111111"/>
+  <rect x="13" y="24" width="4" height="16" fill="#f5f4f0"/>
+  <rect x="21" y="16" width="4" height="32" fill="#f5f4f0"/>
+  <rect x="29" y="21" width="4" height="22" fill="#f5f4f0"/>
+  <rect x="37" y="12" width="4" height="40" fill="#f5f4f0"/>
+  <circle cx="50" cy="46" r="5" fill="#e84118"/>
 </svg>

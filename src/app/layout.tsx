@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { Plus_Jakarta_Sans, Instrument_Serif, JetBrains_Mono } from 'next/font/google';
 import ThemeRegistry from '@/components/ThemeRegistry';
 import './globals.css';
 
@@ -11,12 +11,27 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   display: 'swap'
 });
 
+const instrumentSerif = Instrument_Serif({
+  subsets: ['latin'],
+  weight: ['400'],
+  style: ['normal', 'italic'],
+  variable: '--font-instrument-serif',
+  display: 'swap'
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap'
+});
+
 const SITE_URL = 'https://noappmusic.online';
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#121212'
+  themeColor: '#0c0c0c'
 };
 
 export const metadata: Metadata = {
@@ -58,12 +73,13 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: 'any' },
-      { url: '/image/logo.svg', type: 'image/svg+xml' },
-      { url: '/image/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
-      { url: '/image/favicon-16x16.png', sizes: '16x16', type: 'image/png' }
+      { url: '/image/logo.svg?v=3', type: 'image/svg+xml' },
+      { url: '/favicon.ico?v=3', sizes: 'any' },
+      { url: '/image/favicon-32x32.png?v=3', sizes: '32x32', type: 'image/png' },
+      { url: '/image/favicon-16x16.png?v=3', sizes: '16x16', type: 'image/png' }
     ],
-    apple: [{ url: '/image/apple-touch-icon.png', sizes: '180x180' }]
+    shortcut: ['/favicon.ico?v=3'],
+    apple: [{ url: '/image/apple-touch-icon.png?v=3', sizes: '180x180' }]
   },
   appleWebApp: {
     capable: true,
@@ -170,7 +186,7 @@ const THEME_INIT_SCRIPT = `try{var s=JSON.parse(localStorage.getItem('noappmusic
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={plusJakartaSans.variable} suppressHydrationWarning>
+    <html lang="en" className={`${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
         <link rel="me" href="https://shivam-gupta.in" />
         <link rel="me" href="https://opnixlabs.com" />

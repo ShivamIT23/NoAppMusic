@@ -16,6 +16,7 @@ import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import CloudAccountControls from '@/components/CloudAccountControls';
 import HeaderOverflowMenu from '@/components/HeaderOverflowMenu';
+import MotionProvider from '@/components/MotionProvider';
 
 interface NoAppMusicClientProps {
   serverMode: 'local' | 'proxy';
@@ -85,14 +86,14 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
       <input
         type="file"
         id="localFileInput"
-        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.mp4,.flac,.aac,.webm,.wma"
+        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.flac,.aac,.webm,.wma"
         multiple
         hidden
       />
       <input
         type="file"
         id="playlistAudioFileInput"
-        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.mp4,.flac,.aac,.webm,.wma"
+        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.flac,.aac,.webm,.wma"
         multiple
         hidden
       />
@@ -108,64 +109,101 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
         </div>
       </div>
 
-      {/* Main App Shell */}
+      {/* Main App Shell — Swiss Editorial Listening Room */}
       <div id="app" className="app-shell">
+        <MotionProvider />
+
         <header className="topbar select-none" role="banner">
           <div className="topbar-left flex items-center gap-3">
             <button
               type="button"
               className="icon-btn mobile-sidebar-trigger"
               id="mobileSidebarToggleBtn"
-              title="Open Your Library sidebar"
-              aria-label="Open Your Library sidebar"
+              title="Open Library & Playlists drawer"
+              aria-label="Open Library & Playlists drawer"
             >
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="14" y2="18"></line></svg>
             </button>
             <button className="brand-btn" id="brandBtn" title="NoAppMusic Home" aria-label="NoAppMusic Home">
               <img src="/image/logo.svg" alt="NoAppMusic" className="brand-logo" />
               <span className="brand-name">NoAppMusic</span>
+              <span className="brand-tag">LOCAL</span>
             </button>
-            <div className="history-nav flex items-center gap-1.5">
-              <Tooltip title="Go back (Alt+←)" arrow>
-                <span>
-                  <button className="circle-icon-btn" id="navBackBtn" aria-label="Go back" disabled>
-                    <ChevronLeftRoundedIcon fontSize="small" />
-                  </button>
-                </span>
-              </Tooltip>
-              <Tooltip title="Go forward (Alt+→)" arrow>
-                <span>
-                  <button className="circle-icon-btn" id="navForwardBtn" aria-label="Go forward" disabled>
-                    <ChevronRightRoundedIcon fontSize="small" />
-                  </button>
-                </span>
-              </Tooltip>
+            <div className="history-nav" aria-hidden="true">
+              <button className="circle-icon-btn" id="navBackBtn" aria-label="Go back" disabled>
+                <ChevronLeftRoundedIcon fontSize="small" />
+              </button>
+              <button className="circle-icon-btn" id="navForwardBtn" aria-label="Go forward" disabled>
+                <ChevronRightRoundedIcon fontSize="small" />
+              </button>
             </div>
           </div>
 
-          <div className="topbar-center flex items-center gap-2">
-            <Tooltip title="Home" arrow>
-              <button className="circle-icon-btn home-pill-btn active" id="homeNavBtn" aria-label="Home">
-                <HomeRoundedIcon fontSize="small" />
-              </button>
-            </Tooltip>
+          {/* Swiss Indexed Editorial Navigation */}
+          <nav className="top-nav-pills" aria-label="Primary navigation">
+            <button
+              type="button"
+              className="top-nav-tab active"
+              data-topnav="home"
+              onClick={() => document.getElementById('homeNavBtn')?.click()}
+            >
+              <span className="nav-idx">01</span>
+              <span>Home</span>
+            </button>
+            <button
+              type="button"
+              className="top-nav-tab"
+              data-topnav="local"
+              onClick={() => (document.querySelector('.mobile-nav-btn[data-mnav="local"]') as HTMLElement | null)?.click()}
+            >
+              <span className="nav-idx">02</span>
+              <span>Folders</span>
+            </button>
+            <button
+              type="button"
+              className="top-nav-tab"
+              data-topnav="search"
+              onClick={() => {
+                (document.querySelector('.mobile-nav-btn[data-mnav="search"]') as HTMLElement | null)?.click();
+                setTimeout(() => document.getElementById('globalSearchInput')?.focus(), 80);
+              }}
+            >
+              <span className="nav-idx">03</span>
+              <span>Search</span>
+            </button>
+            <button
+              type="button"
+              className="top-nav-tab"
+              data-topnav="library"
+              onClick={() => (document.querySelector('.mobile-nav-btn[data-mnav="library"]') as HTMLElement | null)?.click()}
+            >
+              <span className="nav-idx">04</span>
+              <span>Library</span>
+            </button>
+          </nav>
+
+          {/* Compact Search trigger/bar integrated neatly */}
+          <div className="topbar-center hidden-engine-bridge" id="topbarSearchBridge">
+            <button className="circle-icon-btn home-pill-btn active" id="homeNavBtn" aria-label="Home">
+              <HomeRoundedIcon fontSize="small" />
+            </button>
             <div className="search-bar-wrap" id="globalSearchWrap">
               <SearchRoundedIcon className="search-bar-icon" fontSize="small" />
-              <input type="text" id="globalSearchInput" className="search-bar-input" placeholder="Search local folders, songs, artists…" autoComplete="off" aria-label="Search local folders, songs, artists, albums, playlists" />
+              <input type="text" id="globalSearchInput" className="search-bar-input" placeholder="Search songs, folders, artists…" autoComplete="off" aria-label="Search local folders, songs, artists, albums, playlists" />
               <button className="search-clear-btn hidden" id="searchClearBtn" title="Clear search" aria-label="Clear search">
                 <CloseRoundedIcon sx={{ fontSize: 17 }} />
               </button>
               <span className="search-divider"></span>
               <Tooltip title="Browse genres" arrow>
                 <button className="search-browse-btn" id="browseCategoriesBtn" aria-label="Browse genres">
-                  <GridViewRoundedIcon sx={{ fontSize: 19 }} />
+                  <GridViewRoundedIcon sx={{ fontSize: 18 }} />
                 </button>
               </Tooltip>
             </div>
           </div>
 
-          <div className="topbar-right flex items-center gap-2">
-            <button className="offline-status-pill" id="offlineStatusPill" title="Playback mode & offline status" aria-label="Offline status">
+          <div className="topbar-right flex items-center gap-1.5">
+            <button className="offline-status-pill sr-keep" id="offlineStatusPill" title="Playback mode & offline status" aria-label="Offline status">
               <span className="status-dot"></span>
               <span id="offlineStatusLabel">Local Ready</span>
             </button>
@@ -175,27 +213,21 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
                 <span>Open Folder</span>
               </button>
             </Tooltip>
-            <Tooltip title="Add single or multiple local audio files" arrow>
-              <button className="pill-ghost-btn hide-md" id="uploadLocalTopBtn">
-                <UploadFileRoundedIcon sx={{ fontSize: 17 }} />
-                <span>Add Files</span>
-              </button>
-            </Tooltip>
-            <Tooltip title="What's New" arrow>
-              <button className="icon-btn notif-btn" id="notifBtn" aria-label="Notifications">
-                <NotificationsRoundedIcon sx={{ fontSize: 20 }} />
-                <span className="notif-dot" id="notifDot"></span>
-              </button>
-            </Tooltip>
-            <button className="icon-btn" id="themeToggleBtn" title="Switch to white theme" aria-label="Toggle black and white theme" aria-pressed="false">
+            <button className="pill-ghost-btn sr-keep" id="uploadLocalTopBtn">
+              <UploadFileRoundedIcon sx={{ fontSize: 17 }} />
+              <span>Add Files</span>
+            </button>
+            <button className="icon-btn notif-btn sr-keep" id="notifBtn" aria-label="Notifications">
+              <NotificationsRoundedIcon sx={{ fontSize: 20 }} />
+              <span className="notif-dot" id="notifDot"></span>
+            </button>
+            <button className="icon-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Toggle dark and light theme" aria-pressed="false">
               <LightModeRoundedIcon id="themeSunIcon" sx={{ fontSize: 19 }} />
               <DarkModeRoundedIcon id="themeMoonIcon" className="hidden" sx={{ fontSize: 18 }} />
             </button>
-            <Tooltip title="Keyboard shortcuts (?)" arrow>
-              <button className="icon-btn" id="shortcutsTopBtn" aria-label="Keyboard shortcuts">
-                <KeyboardRoundedIcon sx={{ fontSize: 20 }} />
-              </button>
-            </Tooltip>
+            <button className="icon-btn sr-keep" id="shortcutsTopBtn" aria-label="Keyboard shortcuts">
+              <KeyboardRoundedIcon sx={{ fontSize: 20 }} />
+            </button>
             <CloudAccountControls />
             <HeaderOverflowMenu />
           </div>

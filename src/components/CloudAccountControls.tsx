@@ -284,7 +284,7 @@ export default function CloudAccountControls({ hidePricingLink = false }: { hide
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.mp4,.flac,.aac,.webm,.wma"
+        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.flac,.aac,.webm,.wma"
         hidden
         onChange={e => {
           const file = e.target.files?.[0];
@@ -421,10 +421,13 @@ export default function CloudAccountControls({ hidePricingLink = false }: { hide
             setAuthOpen(true);
           }}
           sx={{
+            height: 36,
             px: 2.25,
-            py: 0.85,
-            fontSize: 13,
-            fontWeight: 800,
+            py: 0,
+            borderRadius: '2px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            lineHeight: 1,
             whiteSpace: 'nowrap',
             flexShrink: 0
           }}
