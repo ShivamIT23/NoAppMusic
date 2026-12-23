@@ -240,7 +240,9 @@ export default function PricingClient({
         style={{
           position: 'sticky',
           top: 0,
-          zIndex: 50
+          zIndex: 50,
+          display: 'flex',
+          justifyContent: 'space-between'
         }}
       >
         <div className="topbar-left flex items-center gap-3">
@@ -258,12 +260,17 @@ export default function PricingClient({
             color="inherit"
             size="small"
             startIcon={<ArrowBackRoundedIcon fontSize="small" />}
-            sx={{ borderColor: 'divider', px: 2, py: 0.7, fontSize: 13 }}
+            sx={{ height: 36, borderColor: 'divider', borderRadius: '2px', px: 2, py: 0, fontSize: 12.5, lineHeight: 1 }}
           >
             Back to Player
           </Button>
           <Tooltip title={isLight ? 'Switch to dark theme' : 'Switch to light theme'}>
-            <IconButton onClick={toggleTheme} color="inherit" size="small" sx={{ border: 1, borderColor: 'divider' }}>
+            <IconButton
+              onClick={toggleTheme}
+              color="inherit"
+              size="small"
+              sx={{ width: 36, height: 36, borderRadius: '2px', border: 1, borderColor: 'divider' }}
+            >
               {isLight ? <DarkModeRoundedIcon fontSize="small" /> : <LightModeRoundedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
