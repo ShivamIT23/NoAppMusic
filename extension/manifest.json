@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NoAppMusic — Mini Player & Controls",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Control your local NoAppMusic player from any tab with Play/Pause, Next, Previous, Shuffle, Repeat, Volume Amplifier, and minimal settings.",
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [

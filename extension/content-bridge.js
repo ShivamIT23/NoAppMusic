@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const EXT_VERSION = '1.1.0';
+  const EXT_VERSION = '1.2.0';
   if (window.__NOAPPMUSIC_EXT_BRIDGE_LOADED__) return;
   window.__NOAPPMUSIC_EXT_BRIDGE_LOADED__ = true;
 
@@ -89,6 +89,7 @@
     else if (command === 'toggleLike') clickId('playerLikeBtn');
     else if (command === 'toggleMute') clickId('muteBtn');
     else if (command === 'toggleTheme') clickId('themeToggleBtn');
+    else if (command === 'openMiniTab') clickId('fullscreenBtn');
     else if (command === 'setBoost') {
       const b = document.getElementById('boostBtn');
       if (b) b.click();

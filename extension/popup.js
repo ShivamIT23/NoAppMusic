@@ -74,8 +74,14 @@ function renderState(s) {
   $('extDisconnected').classList.add('hidden');
   $('extPlayerView').classList.remove('hidden');
 
-  if (s.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  const isLight = s.theme === 'light';
+  if (isLight) document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
+
+  const sunIcon = $('extSunIcon');
+  const moonIcon = $('extMoonIcon');
+  if (sunIcon) sunIcon.classList.toggle('hidden', isLight);
+  if (moonIcon) moonIcon.classList.toggle('hidden', !isLight);
 
   $('extTitle').textContent = s.title || 'Nothing playing';
   $('extArtist').textContent = s.artist || 'NoAppMusic Local';
@@ -135,7 +141,21 @@ document.addEventListener('DOMContentLoaded', () => {
   $('extLikeBtn').addEventListener('click', () => cmd('toggleLike'));
   $('extMuteBtn').addEventListener('click', () => cmd('toggleMute'));
   $('extThemeBtn').addEventListener('click', () => cmd('toggleTheme'));
-  $('extPipBtn').addEventListener('click', () => cmd('openMiniTab'));
+  const hdrThemeBtn = $('extHeaderThemeBtn');
+  if (hdrThemeBtn) hdrThemeBtn.addEventListener('click', () => cmd('toggleTheme'));
+
+  $('extPipBtn').addEventListener('click', async () => {
+    const tab = await findPlayerTab();
+    if (tab) {
+      activeTabId = tab.id;
+      await cmd('openMiniTab');
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    } else {
+      await chrome.tabs.create({ url: 'https://noappmusic.online/' });
+    }
+    window.close();
+  });
 
   $('extVolRange').addEventListener('input', e => cmd('setVolume', Number(e.target.value) / 100));
   $('extSeek').addEventListener('click', e => {
@@ -151,10 +171,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('extSettingsBtn').addEventListener('click', () => {
     $('extSettingsView').classList.toggle('hidden');
-  });
-
-  $('extPopoutBtn').addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'OPEN_MINI_WINDOW' });
   });
 
   $('extFocusTabBtn').addEventListener('click', async () => {

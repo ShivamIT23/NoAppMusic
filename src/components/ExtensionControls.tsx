@@ -46,6 +46,9 @@ interface BorderPos {
 }
 
 const BORDER_POS_KEY = 'noappmusic_ext_orb_pos_v1';
+const DECK_POS_KEY = 'noappmusic_mini_deck_pos_v1';
+const DECK_W = 286;
+const DECK_H = 248;
 const ORB_SIZE = 44;
 const EDGE_MARGIN = 10;
 
@@ -138,10 +141,17 @@ export default function ExtensionControls() {
   // When user clicks X (not "Don't ask"), collapse prompt into border-locked rounded orb
   const [collapsedToOrb, setCollapsedToOrb] = useState(false);
   const [orbPos, setOrbPos] = useState<BorderPos>({ edge: 'right', ratio: 0.72 });
+  const [deckPos, setDeckPos] = useState<{ x: number; y: number } | null>(null);
   const [vp, setVp] = useState<{ w: number; h: number }>({ w: 1280, h: 800 });
   const [pipActive, setPipActive] = useState(false);
 
   const pipWinRef = useRef<Window | null>(null);
+  const deckRef = useRef<HTMLDivElement | null>(null);
+  const deckDragRef = useRef<{ active: boolean; offsetX: number; offsetY: number }>({
+    active: false,
+    offsetX: 0,
+    offsetY: 0
+  });
   const dragStateRef = useRef<{ active: boolean; moved: boolean; startX: number; startY: number }>({
     active: false,
     moved: false,
@@ -163,9 +173,33 @@ export default function ExtensionControls() {
   useEffect(() => {
     setMounted(true);
     setOrbPos(loadBorderPos());
+    try {
+      const savedDeck = localStorage.getItem(DECK_POS_KEY);
+      if (savedDeck) {
+        const p = JSON.parse(savedDeck) as { x?: number; y?: number };
+        if (typeof p.x === 'number' && typeof p.y === 'number') {
+          setDeckPos({
+            x: clamp(p.x, 8, Math.max(8, window.innerWidth - DECK_W - 8)),
+            y: clamp(p.y, 8, Math.max(8, window.innerHeight - DECK_H - 8))
+          });
+        }
+      }
+    } catch {
+      // Ignore restricted storage
+    }
     setVp({ w: window.innerWidth, h: window.innerHeight });
 
-    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    const onResize = () => {
+      setVp({ w: window.innerWidth, h: window.innerHeight });
+      setDeckPos(prev =>
+        prev
+          ? {
+              x: clamp(prev.x, 8, Math.max(8, window.innerWidth - DECK_W - 8)),
+              y: clamp(prev.y, 8, Math.max(8, window.innerHeight - DECK_H - 8))
+            }
+          : prev
+      );
+    };
     window.addEventListener('resize', onResize);
 
     const checkDataset = () => {
@@ -520,6 +554,47 @@ export default function ExtensionControls() {
     }
   };
 
+  // Free viewport drag for the expanded Mini Deck
+  const onDeckPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const rect = deckRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    deckDragRef.current = {
+      active: true,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top
+    };
+  };
+
+  const onDeckPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!deckDragRef.current.active) return;
+    const h = deckRef.current?.offsetHeight || DECK_H;
+    const x = clamp(e.clientX - deckDragRef.current.offsetX, 8, Math.max(8, window.innerWidth - DECK_W - 8));
+    const y = clamp(e.clientY - deckDragRef.current.offsetY, 8, Math.max(8, window.innerHeight - h - 8));
+    setDeckPos({ x, y });
+  };
+
+  const onDeckPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!deckDragRef.current.active) return;
+    deckDragRef.current.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release errors
+    }
+    const h = deckRef.current?.offsetHeight || DECK_H;
+    const x = clamp(e.clientX - deckDragRef.current.offsetX, 8, Math.max(8, window.innerWidth - DECK_W - 8));
+    const y = clamp(e.clientY - deckDragRef.current.offsetY, 8, Math.max(8, window.innerHeight - h - 8));
+    const next = { x, y };
+    setDeckPos(next);
+    try {
+      localStorage.setItem(DECK_POS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore restricted storage
+    }
+  };
+
   // Pointer drag strictly snapped to viewport borders
   const onOrbPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -728,26 +803,20 @@ export default function ExtensionControls() {
         </button>
       )}
 
-      {/* Small Floating Mini Tab in Main Window (when extension is installed & toggled on in Settings) */}
+      {/* Small Floating Mini Tab in Main Window (freely draggable across viewport) */}
       {showMiniTab && bridge && (
-        <div
-          style={{
-            position: 'fixed',
-            right: 0,
-            top: '50%',
-            transform: 'translateY(-50%)',
-            zIndex: 610,
-            display: 'flex',
-            alignItems: 'center'
-          }}
-        >
+        <>
           {miniOpen && (
             <div
+              ref={deckRef}
               style={{
-                width: 286,
+                position: 'fixed',
+                left: deckPos ? clamp(deckPos.x, 8, Math.max(8, vp.w - DECK_W - 8)) : Math.max(8, vp.w - DECK_W - 40),
+                top: deckPos ? clamp(deckPos.y, 8, Math.max(8, vp.h - DECK_H - 8)) : Math.max(66, Math.round((vp.h - DECK_H) / 2)),
+                width: DECK_W,
+                zIndex: 630,
                 background: 'var(--bg-black)',
                 border: '1px solid var(--rule-strong)',
-                borderRight: 'none',
                 boxShadow: 'var(--shadow-lg)',
                 padding: 14,
                 display: 'flex',
@@ -755,9 +824,24 @@ export default function ExtensionControls() {
                 gap: 12
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--rule)', paddingBottom: 8 }}>
+              <div
+                onPointerDown={onDeckPointerDown}
+                onPointerMove={onDeckPointerMove}
+                onPointerUp={onDeckPointerUp}
+                title="Drag to move Mini Deck anywhere"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderBottom: '1px solid var(--rule)',
+                  paddingBottom: 8,
+                  cursor: 'grab',
+                  touchAction: 'none',
+                  userSelect: 'none'
+                }}
+              >
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, letterSpacing: '0.7px', textTransform: 'uppercase', color: 'var(--accent)' }}>
-                  Mini Deck {extVersion ? `· v${extVersion}` : ''}
+                  ⋮⋮ Mini Deck {extVersion ? `· v${extVersion}` : ''}
                 </span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {bridge.alwaysOnTopEnabled && (
@@ -898,6 +982,11 @@ export default function ExtensionControls() {
             title={miniOpen ? 'Collapse Mini Deck' : 'Open Mini Deck'}
             aria-label={miniOpen ? 'Collapse Mini Deck' : 'Open Mini Deck'}
             style={{
+              position: 'fixed',
+              right: 0,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              zIndex: 610,
               width: 28,
               height: 82,
               background: 'var(--bg-black)',
@@ -918,7 +1007,7 @@ export default function ExtensionControls() {
           >
             <span>{bridge.isPlaying ? '● MINI' : 'MINI'}</span>
           </button>
-        </div>
+        </>
       )}
     </>
   );
