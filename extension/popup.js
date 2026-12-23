@@ -1,7 +1,13 @@
-/* NoAppMusic MV3 Popup / Mini-Window Controller */
+/* NoAppMusic MV3 Popup / Mini-Window Controller (v1.1.0) */
 'use strict';
 
-const APP_URLS = ['https://noappmusic.online/*', 'http://127.0.0.1/*', 'http://localhost/*'];
+const APP_URLS = [
+  'https://noappmusic.online/*',
+  'https://www.noappmusic.online/*',
+  'https://*.vercel.app/*',
+  'http://127.0.0.1/*',
+  'http://localhost/*'
+];
 const $ = id => document.getElementById(id);
 
 let activeTabId = null;
@@ -17,17 +23,45 @@ function fmtTime(sec) {
 async function findPlayerTab() {
   const tabs = await chrome.tabs.query({ url: APP_URLS });
   if (!tabs.length) return null;
-  return tabs.find(t => t.audible) || tabs.find(t => t.active) || tabs[0];
+  const matching = tabs.filter(t => {
+    const u = (t.url || '').toLowerCase();
+    const title = (t.title || '').toLowerCase();
+    return u.includes('noappmusic') || title.includes('noappmusic') || u.includes('127.0.0.1:3000') || u.includes('localhost:3000');
+  });
+  const pool = matching.length ? matching : tabs;
+  return pool.find(t => t.audible) || pool.find(t => t.active) || pool[0];
 }
 
-function sendToTab(msg) {
+function rawSend(tabId, msg) {
   return new Promise(resolve => {
-    if (!activeTabId) return resolve(null);
-    chrome.tabs.sendMessage(activeTabId, msg, res => {
-      if (chrome.runtime.lastError || !res || !res.ok) return resolve(null);
-      resolve(res.state || null);
+    chrome.tabs.sendMessage(tabId, msg, res => {
+      if (chrome.runtime.lastError) {
+        return resolve({ missingReceiver: true, error: chrome.runtime.lastError.message });
+      }
+      if (!res || !res.ok) return resolve({ ok: false, state: null });
+      resolve({ ok: true, state: res.state || null });
     });
   });
+}
+
+async function sendToTab(msg) {
+  if (!activeTabId) return null;
+  let result = await rawSend(activeTabId, msg);
+
+  // Auto-inject content-bridge.js into already-open tabs (no manual refresh required!)
+  if (result.missingReceiver && chrome.scripting) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: activeTabId },
+        files: ['content-bridge.js']
+      });
+      await new Promise(r => setTimeout(r, 80));
+      result = await rawSend(activeTabId, msg);
+    } catch (e) {
+      return null;
+    }
+  }
+  return result.ok ? result.state : null;
 }
 
 function renderState(s) {

@@ -58,6 +58,7 @@ function fmtTime(sec: number): string {
 export default function ExtensionControls() {
   const [extInstalled, setExtInstalled] = useState(false);
   const [extVersion, setExtVersion] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
   const [bridge, setBridge] = useState<BridgeState | null>(null);
   const [miniOpen, setMiniOpen] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -79,6 +80,7 @@ export default function ExtensionControls() {
 
   // Detect installed browser extension via dataset + postMessage handshake
   useEffect(() => {
+    setMounted(true);
     const checkDataset = () => {
       const v = document.documentElement.dataset.noappmusicExt;
       if (v) {
@@ -242,19 +244,36 @@ export default function ExtensionControls() {
     }
   };
 
-  if (!bridge) return null;
+  const readLocalPrefs = () => {
+    try {
+      const raw = localStorage.getItem('noappmusic_state_v1');
+      if (!raw) return { extPromptEnabled: true, extPromptDismissed: false };
+      const parsed = JSON.parse(raw) as { extPromptEnabled?: boolean; extPromptDismissed?: boolean };
+      return {
+        extPromptEnabled: parsed.extPromptEnabled !== false,
+        extPromptDismissed: Boolean(parsed.extPromptDismissed)
+      };
+    } catch {
+      return { extPromptEnabled: true, extPromptDismissed: false };
+    }
+  };
+
+  const fallbackPrefs = mounted ? readLocalPrefs() : { extPromptEnabled: false, extPromptDismissed: true };
+  const promptEnabled = bridge ? bridge.extPromptEnabled : fallbackPrefs.extPromptEnabled;
+  const promptDismissed = bridge ? bridge.extPromptDismissed : fallbackPrefs.extPromptDismissed;
 
   const showPrompt =
+    mounted &&
     !extInstalled &&
-    bridge.extPromptEnabled &&
-    !bridge.extPromptDismissed &&
+    promptEnabled &&
+    !promptDismissed &&
     !sessionDismissed;
 
   const showMiniTab =
-    bridge.miniTabEnabled && (extInstalled || miniOpen);
+    Boolean(bridge && bridge.miniTabEnabled && (extInstalled || miniOpen));
 
   const pct =
-    bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
+    bridge && bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
 
   return (
     <>
@@ -339,7 +358,7 @@ export default function ExtensionControls() {
       )}
 
       {/* Small Floating Mini Tab in Main Window (when extension is installed & toggled on in Settings) */}
-      {showMiniTab && (
+      {showMiniTab && bridge && (
         <div
           style={{
             position: 'fixed',
