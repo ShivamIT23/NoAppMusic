@@ -1,9 +1,78 @@
 @layer theme, base, components, mui, utilities;
 
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 @import "../styles/style.css" layer(components);
 @import "../styles/body.css" layer(components);
 @import "../styles/footer.css" layer(components);
+
+/* View Transitions API - Ink Bleed / Fluid Theme Toggle */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 999;
+  -webkit-mask-image: url('/ink.png');
+  mask-image: url('/ink.png');
+  -webkit-mask-size: 2500% 100%;
+  mask-size: 2500% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: ink-reveal 0.85s steps(24) forwards;
+}
+
+@keyframes ink-reveal {
+  0% {
+    -webkit-mask-position: 0% 0%;
+    mask-position: 0% 0%;
+  }
+  100% {
+    -webkit-mask-position: 100% 0%;
+    mask-position: 100% 0%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+/* OverlayScrollbars — Minimal Editorial Handle Styling */
+.os-scrollbar {
+  --os-size: 9px;
+  --os-padding-perpendicular: 2px;
+  --os-padding-axis: 3px;
+  --os-handle-border-radius: 999px;
+  --os-handle-bg: var(--rule-strong);
+  --os-handle-bg-hover: var(--accent);
+  --os-handle-bg-active: var(--accent);
+  --os-track-bg: transparent;
+  z-index: 25;
+}
+.os-scrollbar-vertical {
+  width: var(--os-size);
+}
+.library-scroll-host,
+.right-scroll-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.library-scroll-host .library-list,
+.right-scroll-host .right-panel-body {
+  flex: none;
+  overflow: visible;
+}
 
 @layer base {
   *, *::before, *::after {

@@ -6,7 +6,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-next-v11';
+const CACHE_NAME = 'noappmusic-next-v17';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -21,7 +21,8 @@ const APP_SHELL = [
   '/image/apple-touch-icon.png',
   '/image/favicon-32x32.png',
   '/image/favicon-16x16.png',
-  '/image/img1.jpg'
+  '/image/img1.jpg',
+  '/ink.png'
 ];
 
 self.addEventListener('install', event => {

@@ -11,18 +11,15 @@ import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import Container from '@mui/material/Container';
 import Divider from '@mui/material/Divider';
-import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
-import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
-import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
 import LibraryMusicRoundedIcon from '@mui/icons-material/LibraryMusicRounded';
 import CloudAccountControls from '@/components/CloudAccountControls';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 interface PricingPlan {
   id: string;
@@ -110,29 +107,11 @@ export default function PricingClient({
     entitlements: initialEntitlements
   });
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
-  const [isLight, setIsLight] = useState<boolean>(false);
   const [toast, setToast] = useState<{ open: boolean; msg: string; severity: 'success' | 'error' | 'info' }>({
     open: false,
     msg: '',
     severity: 'info'
   });
-
-  useEffect(() => {
-    setIsLight(document.documentElement.getAttribute('data-theme') === 'light');
-  }, []);
-
-  const toggleTheme = () => {
-    const nextLight = !isLight;
-    setIsLight(nextLight);
-    if (nextLight) document.documentElement.setAttribute('data-theme', 'light');
-    else document.documentElement.removeAttribute('data-theme');
-    try {
-      const raw = localStorage.getItem('noappmusic_state_v1');
-      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-      parsed.theme = nextLight ? 'light' : 'dark';
-      localStorage.setItem('noappmusic_state_v1', JSON.stringify(parsed));
-    } catch { }
-  };
 
   const refresh = useCallback(async () => {
     try {
@@ -225,6 +204,7 @@ export default function PricingClient({
 
   return (
     <Box
+      data-os-scroll
       sx={{
         height: '100vh',
         width: '100%',
@@ -264,16 +244,13 @@ export default function PricingClient({
           >
             Back to Player
           </Button>
-          <Tooltip title={isLight ? 'Switch to dark theme' : 'Switch to light theme'}>
-            <IconButton
-              onClick={toggleTheme}
-              color="inherit"
-              size="small"
-              sx={{ width: 36, height: 36, borderRadius: '2px', border: 1, borderColor: 'divider' }}
-            >
-              {isLight ? <DarkModeRoundedIcon fontSize="small" /> : <LightModeRoundedIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
+          <ThemeToggle
+            className="icon-btn"
+            style={{
+              border: '1px solid var(--rule-strong)',
+              borderRadius: '2px'
+            }}
+          />
           <CloudAccountControls hidePricingLink />
         </div>
       </header>

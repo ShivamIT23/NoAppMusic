@@ -1,0 +1,257 @@
+:root {
+  --bg: #0c0c0c;
+  --surface: #141414;
+  --ink: #f2f1ed;
+  --muted: #98958d;
+  --rule: rgba(242, 241, 237, 0.14);
+  --rule-strong: rgba(242, 241, 237, 0.28);
+  --accent: #ff7a59;
+  --accent-ink: #0c0c0c;
+}
+
+:root[data-theme="light"] {
+  --bg: #f5f4f0;
+  --surface: #ffffff;
+  --ink: #111111;
+  --muted: #5e5c56;
+  --rule: rgba(17, 17, 17, 0.14);
+  --rule-strong: rgba(17, 17, 17, 0.3);
+  --accent: #e84118;
+  --accent-ink: #ffffff;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 324px;
+  min-height: 280px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+}
+
+.hidden { display: none !important; }
+
+.ext-shell {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
+  gap: 14px;
+}
+
+.ext-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ext-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.2px;
+}
+
+.ext-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 2px;
+}
+
+.ext-head-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.ext-icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ext-icon-btn:hover {
+  color: var(--ink);
+  border-color: var(--rule-strong);
+}
+.ext-icon-btn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.ext-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ext-track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ext-cover {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 2px;
+  border: 1px solid var(--rule);
+  flex-shrink: 0;
+}
+.ext-track-meta {
+  min-width: 0;
+  flex: 1;
+}
+.ext-title {
+  font-weight: 700;
+  font-size: 14.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ext-artist {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.ext-seek {
+  height: 4px;
+  background: var(--rule-strong);
+  cursor: pointer;
+  position: relative;
+}
+.ext-seek-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+}
+.ext-times {
+  display: flex;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+
+.ext-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.ext-play-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 2px;
+  background: var(--ink);
+  color: var(--bg);
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ext-play-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ext-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+.ext-range {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.ext-mono-tag {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  min-width: 34px;
+  text-align: right;
+  color: var(--muted);
+}
+
+.ext-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.ext-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.ext-boost-pills {
+  display: flex;
+  gap: 4px;
+}
+.ext-mini-btn {
+  padding: 5px 8px;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ext-mini-btn:hover,
+.ext-mini-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ext-empty {
+  text-align: center;
+  padding: 20px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ext-empty-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+.ext-empty-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ext-primary-btn {
+  margin-top: 4px;
+  padding: 9px 16px;
+  background: var(--ink);
+  color: var(--bg);
+  border: none;
+  border-radius: 2px;
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ext-primary-btn:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+}

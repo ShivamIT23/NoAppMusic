@@ -5,8 +5,6 @@ import Tooltip from '@mui/material/Tooltip';
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded';
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded';
 import NotificationsRoundedIcon from '@mui/icons-material/NotificationsRounded';
-import LightModeRoundedIcon from '@mui/icons-material/LightModeRounded';
-import DarkModeRoundedIcon from '@mui/icons-material/DarkModeRounded';
 import KeyboardRoundedIcon from '@mui/icons-material/KeyboardRounded';
 import HomeRoundedIcon from '@mui/icons-material/HomeRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
@@ -17,6 +15,7 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import CloudAccountControls from '@/components/CloudAccountControls';
 import HeaderOverflowMenu from '@/components/HeaderOverflowMenu';
 import MotionProvider from '@/components/MotionProvider';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 interface NoAppMusicClientProps {
   serverMode: 'local' | 'proxy';
@@ -221,14 +220,19 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
               <NotificationsRoundedIcon sx={{ fontSize: 20 }} />
               <span className="notif-dot" id="notifDot"></span>
             </button>
-            <button className="icon-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Toggle dark and light theme" aria-pressed="false">
-              <LightModeRoundedIcon id="themeSunIcon" sx={{ fontSize: 19 }} />
-              <DarkModeRoundedIcon id="themeMoonIcon" className="hidden" sx={{ fontSize: 18 }} />
-            </button>
             <button className="icon-btn sr-keep" id="shortcutsTopBtn" aria-label="Keyboard shortcuts">
               <KeyboardRoundedIcon sx={{ fontSize: 20 }} />
             </button>
             <CloudAccountControls />
+            <ThemeToggle
+              id="themeToggleBtn"
+              className="icon-btn"
+              style={{
+                border: '1px solid var(--rule-strong)',
+                borderRadius: '2px',
+                color: 'var(--text-primary)'
+              }}
+            />
             <HeaderOverflowMenu />
           </div>
         </header>
@@ -281,12 +285,14 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
               </button>
             </div>
 
-            <div className="library-list" id="libraryList" role="list"></div>
+            <div className="library-scroll-host" data-os-scroll>
+              <div className="library-list" id="libraryList" role="list"></div>
+            </div>
           </aside>
 
           <div className="resize-handle" id="leftResizeHandle" title="Drag to resize sidebar"></div>
 
-          <main className="main-body" id="mainBody" role="main">
+          <main className="main-body" id="mainBody" role="main" data-os-scroll>
             <div className="ambient-bg" id="ambientBg"></div>
             <div className="main-content" id="mainContent"></div>
 
@@ -350,7 +356,9 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
                 <CloseRoundedIcon sx={{ fontSize: 18 }} />
               </button>
             </div>
-            <div className="right-panel-body" id="rightPanelBody"></div>
+            <div className="right-scroll-host" data-os-scroll>
+              <div className="right-panel-body" id="rightPanelBody"></div>
+            </div>
           </aside>
         </div>
 
@@ -456,6 +464,9 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
                 <div className="slider-fill" id="volumeFill"></div>
                 <div className="slider-thumb" id="volumeThumb"></div>
               </div>
+              <button className="icon-btn ctrl-sm boost-btn" id="boostBtn" title="Volume Amplifier (up to 300%)" aria-label="Volume Amplifier">
+                <span className="boost-badge" id="boostBadge">100%</span>
+              </button>
             </div>
             <button className="icon-btn ctrl-sm hide-sm" id="fullscreenBtn" title="Fullscreen Now Playing (F)" aria-label="Fullscreen player">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>

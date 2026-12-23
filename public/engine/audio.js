@@ -38,6 +38,7 @@
       this.reverbSend = null;
       this.delaySend = null;
       this.compressor = null;
+      this.limiter = null;
       this.analyser = null;
       this.eqFilters = [];
       this.noiseBuffer = null;
@@ -47,6 +48,7 @@
       this.track = null;
       this.isPlaying = false;
       this.volume = 0.72;
+      this.volumeBoost = 1; // 1.0 = 100%, up to 3.0 = 300%
       this.muted = false;
       this.playbackRate = 1;
       this.normalize = true;
@@ -142,9 +144,9 @@
 
       this.ctx = new AudioCtx();
 
-      // Master signal chain: musicBus -> EQ[0..4] -> compressor -> masterGain -> analyser -> destination
+      // Master signal chain: musicBus -> EQ[0..4] -> compressor -> masterGain (vol * boost) -> safety limiter -> analyser -> destination
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = 0.85;
+      this.musicBus.gain.value = 0.95;
 
       this.eqFilters = EQ_BANDS.map((band, i) => {
         const f = this.ctx.createBiquadFilter();
@@ -159,7 +161,15 @@
       this._applyCompressor();
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.gain.value = this._effectiveGain();
+
+      // Soft safety limiter prevents harsh digital clipping when boosted > 100%
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -1;
+      this.limiter.knee.value = 6;
+      this.limiter.ratio.value = 12;
+      this.limiter.attack.value = 0.002;
+      this.limiter.release.value = 0.12;
 
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
@@ -175,7 +185,8 @@
       }
       node.connect(this.compressor);
       this.compressor.connect(this.masterGain);
-      this.masterGain.connect(this.analyser);
+      this.masterGain.connect(this.limiter);
+      this.limiter.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
 
       // Shared white-noise buffer for snares/hats/vinyl crackle
@@ -218,10 +229,12 @@
       fb.connect(delay);
       dFilter.connect(this.musicBus);
 
-      // Route local audio element through the exact same EQ/Analyser graph
+      // Route local audio element through the exact same EQ/Analyser/Amplifier graph
       try {
         this.localSourceNode = this.ctx.createMediaElementSource(this.audioEl);
         this.localSourceNode.connect(this.musicBus);
+        // Let masterGain solely control volume + boost (avoid multiplying volume twice)
+        this.audioEl.volume = 1;
       } catch (e) {
         // Ignore if already attached
       }
@@ -246,22 +259,33 @@
       this._applyCompressor();
     }
 
+    _effectiveGain() {
+      return this.muted ? 0 : this.volume * this.volumeBoost;
+    }
+
+    _syncOutputGain() {
+      // When routed through Web Audio, keep audioEl at 1.0 so masterGain applies exact volume * boost
+      this.audioEl.volume = this.localSourceNode ? 1 : (this.muted ? 0 : this.volume);
+      this.fallbackAudioEl.volume = this.muted ? 0 : Math.min(1, this.volume * this.volumeBoost);
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this._effectiveGain(), this.ctx.currentTime, 0.02);
+      }
+    }
+
     setVolume(val) {
       this.volume = Math.max(0, Math.min(1, Number(val)));
-      this.audioEl.volume = this.muted ? 0 : this.volume;
-      this.fallbackAudioEl.volume = this.muted ? 0 : this.volume;
-      if (this.masterGain && this.ctx) {
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
-      }
+      this._syncOutputGain();
+    }
+
+    setVolumeBoost(factor) {
+      const n = Number(factor);
+      this.volumeBoost = isFinite(n) ? Math.max(1, Math.min(3, n)) : 1;
+      this._syncOutputGain();
     }
 
     setMuted(muted) {
       this.muted = !!muted;
-      this.audioEl.volume = this.muted ? 0 : this.volume;
-      this.fallbackAudioEl.volume = this.muted ? 0 : this.volume;
-      if (this.masterGain && this.ctx) {
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02);
-      }
+      this._syncOutputGain();
     }
 
     setPlaybackRate(rate) {

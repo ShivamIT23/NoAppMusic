@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { Plus_Jakarta_Sans, Instrument_Serif, JetBrains_Mono } from 'next/font/google';
 import ThemeRegistry from '@/components/ThemeRegistry';
+import { ThemeProvider, ThemeScript } from '@/components/ThemeToggle';
+import OverlayScrollbarInit from '@/components/OverlayScrollbarInit';
 import './globals.css';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -182,16 +184,15 @@ const JSON_LD = {
   ]
 };
 
-const THEME_INIT_SCRIPT = `try{var s=JSON.parse(localStorage.getItem('noappmusic_state_v1')||'{}');if(s&&s.theme==='light'){document.documentElement.setAttribute('data-theme','light');}}catch(e){}`;
-
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
+        <link rel="preload" href="/ink.png" as="image" type="image/png" />
         <link rel="me" href="https://shivam-gupta.in" />
         <link rel="me" href="https://opnixlabs.com" />
         <link rel="me" href="https://opnixlabs.in" />
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <ThemeScript />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }}
@@ -203,7 +204,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body className="antialiased">
-        <ThemeRegistry>{children}</ThemeRegistry>
+        <ThemeProvider>
+          <ThemeRegistry>
+            <OverlayScrollbarInit />
+            {children}
+          </ThemeRegistry>
+        </ThemeProvider>
       </body>
     </html>
   );

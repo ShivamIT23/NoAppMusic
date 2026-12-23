@@ -79,6 +79,7 @@
       recentSearches: ['Bumble Bee', 'Synthwave', 'Rain', 'Luna Vega'],
       notifications: clone(DATA.NOTIFICATIONS),
       volume: 0.72,
+      volumeBoost: 1, // 1.0 = 100%, up to 3.0 = 300%
       muted: false,
       shuffle: false,
       repeat: 'off', // 'off' | 'all' | 'one'
@@ -103,21 +104,41 @@
     };
   }
 
+  const BOOST_SESSION_KEY = 'noappmusic_volume_boost';
+
+  function loadSessionBoost() {
+    try {
+      const n = Number(sessionStorage.getItem(BOOST_SESSION_KEY));
+      return isFinite(n) && n >= 1 ? Math.min(3, n) : 1;
+    } catch (e) {
+      return 1;
+    }
+  }
+
   function loadState() {
+    const sessionBoost = loadSessionBoost();
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (!raw) return getDefaultState();
+      if (!raw) {
+        const def = getDefaultState();
+        def.volumeBoost = sessionBoost;
+        return def;
+      }
       const parsed = JSON.parse(raw);
       const merged = Object.assign(getDefaultState(), parsed, {
         stats: Object.assign(getDefaultState().stats, parsed.stats || {})
       });
+      // Always use sessionStorage for volumeBoost (reset to 100% on new tabs/sessions)
+      merged.volumeBoost = sessionBoost;
       if (parsed.uiVersion !== 3 && (!parsed.accentColor || ['#1ed760', '#ff5c35'].includes(parsed.accentColor.toLowerCase()))) {
         merged.accentColor = '#e84118';
       }
       merged.uiVersion = 3;
       return merged;
     } catch (e) {
-      return getDefaultState();
+      const def = getDefaultState();
+      def.volumeBoost = sessionBoost;
+      return def;
     }
   }
 
@@ -133,6 +154,9 @@
   (state.savedLocalTracks || []).forEach(t => { if (t && t.id) savedLocalTrackMap.set(t.id, t); });
   const audio = new AUDIO_MOD.SpotifyAudioEngine();
   audio.setVolume(state.volume);
+  if (typeof audio.setVolumeBoost === 'function') {
+    audio.setVolumeBoost(state.volumeBoost || 1);
+  }
   audio.setMuted(state.muted);
   audio.setPlaybackRate(state.playbackRate);
   audio.setEQ(state.eqGains);
@@ -184,7 +208,8 @@
 
   function saveState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const { volumeBoost, ...persisted } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
     } catch (e) {
       // Ignore quota errors
     }
@@ -367,23 +392,16 @@
   }
   function updateThemeUI() {
     const isLight = state.theme === 'light';
-    const btn = document.getElementById('themeToggleBtn');
-    const sun = document.getElementById('themeSunIcon');
-    const moon = document.getElementById('themeMoonIcon');
-    if (btn) {
-      btn.title = isLight ? 'Switch to black theme' : 'Switch to white theme';
-      btn.setAttribute('aria-pressed', String(isLight));
-    }
-    if (sun) sun.classList.toggle('hidden', isLight);
-    if (moon) moon.classList.toggle('hidden', !isLight);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', isLight ? '#f5f4f0' : '#0c0c0c');
   }
   function applyTheme(theme) {
     state.theme = theme === 'light' ? 'light' : 'dark';
     if (state.theme === 'light') {
+      document.documentElement.classList.remove('dark');
       document.documentElement.setAttribute('data-theme', 'light');
     } else {
+      document.documentElement.classList.add('dark');
       document.documentElement.removeAttribute('data-theme');
     }
     updateThemeUI();
@@ -394,16 +412,33 @@
     }
   }
   function toggleTheme() {
+    if (typeof window.__NOAPPMUSIC_TOGGLE_THEME__ === 'function') {
+      window.__NOAPPMUSIC_TOGGLE_THEME__();
+      return;
+    }
     applyTheme(state.theme === 'light' ? 'dark' : 'light');
     saveState();
     if (currentRoute().view === 'settings') renderSettingsView();
-    toast(state.theme === 'light' ? 'White theme enabled' : 'Black theme enabled');
+  }
+  window.addEventListener('noappmusic:theme-changed', e => {
+    const next = e && e.detail && e.detail.theme === 'light' ? 'light' : 'dark';
+    applyTheme(next);
+    saveState();
+    if (currentRoute().view === 'settings') renderSettingsView();
+  });
+  // Sync initial engine state with the ThemeScript class/attribute if already set
+  if (document.documentElement.getAttribute('data-theme') === 'light') {
+    state.theme = 'light';
+  } else if (document.documentElement.classList.contains('dark')) {
+    state.theme = 'dark';
   }
   applyAccent(state.accentColor);
   updateThemeUI();
   if (state.theme === 'light') {
+    document.documentElement.classList.remove('dark');
     document.documentElement.setAttribute('data-theme', 'light');
   } else {
+    document.documentElement.classList.add('dark');
     document.documentElement.removeAttribute('data-theme');
   }
 
@@ -466,7 +501,8 @@
     renderMainView();
     renderLibrary();
     updateNavHighlights();
-    mainBody.scrollTop = 0;
+    const mbVp = mainBody.querySelector(':scope > .os-viewport') || mainBody;
+    mbVp.scrollTop = 0;
   }
 
   function updateHistoryButtons() {
@@ -785,6 +821,12 @@
 
     $('speedBadge').textContent = state.playbackRate + '×';
     $('speedBtn').classList.toggle('active', state.playbackRate !== 1);
+
+    const boostPct = Math.round((state.volumeBoost || 1) * 100);
+    const boostBtn = $('boostBtn');
+    const boostBadge = $('boostBadge');
+    if (boostBadge) boostBadge.textContent = boostPct + '%';
+    if (boostBtn) boostBtn.classList.toggle('active', boostPct > 100);
 
     const volPct = state.muted ? 0 : state.volume * 100;
     $('volumeFill').style.width = volPct + '%';
@@ -2068,6 +2110,16 @@
           </div>
         </div>
         <div class="settings-row">
+          <div><h4>Volume Amplifier</h4><p>Boost output beyond 100% up to <strong>${Math.round((state.volumeBoost || 1) * 100)}%</strong> with soft limiting to reduce clipping</p></div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <input type="range" id="settingsBoostRange" min="100" max="300" step="5" value="${Math.round((state.volumeBoost || 1) * 100)}" style="width:120px;accent-color:var(--accent);cursor:pointer" aria-label="Volume amplifier percentage">
+            <span id="settingsBoostVal" style="font-family:var(--font-mono);font-size:12px;min-width:40px;color:${(state.volumeBoost || 1) > 1 ? 'var(--accent)' : 'var(--text-primary)'}">${Math.round((state.volumeBoost || 1) * 100)}%</span>
+            <button type="button" class="folder-mini-btn" data-set-boost="1">100%</button>
+            <button type="button" class="folder-mini-btn" data-set-boost="2">200%</button>
+            <button type="button" class="folder-mini-btn" data-set-boost="3">300%</button>
+          </div>
+        </div>
+        <div class="settings-row">
           <div><h4>Audio Normalization</h4><p>Smooth out volume spikes using a real-time Web Audio compressor</p></div>
           <button class="toggle-switch ${state.normalize ? 'on' : ''}" id="toggleNormalizeBtn" aria-label="Toggle normalization"></button>
         </div>
@@ -2089,6 +2141,18 @@
         </div>
       </div>
     `;
+    const sBoostRange = $('settingsBoostRange');
+    const sBoostVal = $('settingsBoostVal');
+    if (sBoostRange) {
+      sBoostRange.addEventListener('input', () => {
+        const p = Number(sBoostRange.value);
+        setBoost(p / 100);
+        if (sBoostVal) {
+          sBoostVal.textContent = p + '%';
+          sBoostVal.style.color = p > 100 ? 'var(--accent)' : 'var(--text-primary)';
+        }
+      });
+    }
   }
 
   // =========================================================================
@@ -4693,7 +4757,7 @@
       toast(`Selected ${addedIds.length} audio file${addedIds.length === 1 ? '' : 's'}`, 'success');
     }
   });
-  $('themeToggleBtn').addEventListener('click', toggleTheme);
+  // Topbar theme toggle is handled by React ThemeToggle (View Transitions ink bleed)
   $('shortcutsTopBtn').addEventListener('click', openShortcutsModal);
 
   $('notifBtn').addEventListener('click', e => {
@@ -4861,6 +4925,64 @@
     saveState();
     updatePlayerUI();
   });
+
+  function setBoost(factor) {
+    const clamped = Math.max(1, Math.min(3, Number(factor) || 1));
+    state.volumeBoost = Math.round(clamped * 100) / 100;
+    try {
+      sessionStorage.setItem(BOOST_SESSION_KEY, String(state.volumeBoost));
+    } catch (e) {}
+    if (typeof audio.setVolumeBoost === 'function') {
+      audio.setVolumeBoost(state.volumeBoost);
+    }
+    updatePlayerUI();
+  }
+
+  const boostBtnEl = $('boostBtn');
+  if (boostBtnEl) {
+    boostBtnEl.addEventListener('click', e => {
+      e.stopPropagation();
+      const presets = [1, 1.5, 2, 2.5, 3];
+      const pct = Math.round((state.volumeBoost || 1) * 100);
+      showPopoverAt(boostBtnEl, `
+        <div class="menu-label" style="display:flex;justify-content:space-between;align-items:center">
+          <span>Volume Amplifier</span>
+          <span id="popBoostVal" style="color:var(--accent)">${pct}%</span>
+        </div>
+        <div style="padding:8px 12px 10px">
+          <input type="range" id="popBoostRange" min="100" max="300" step="5" value="${pct}" style="width:100%;accent-color:var(--accent);cursor:pointer" aria-label="Volume amplifier">
+          <div style="display:flex;justify-content:space-between;gap:4px;margin-top:8px">
+            ${presets.map(p => `<button type="button" class="folder-mini-btn ${Math.abs((state.volumeBoost || 1) - p) < 0.01 ? 'play' : ''}" data-boost-preset="${p}" style="flex:1;padding:4px 0;text-align:center">${Math.round(p * 100)}%</button>`).join('')}
+          </div>
+          <p style="font-size:10.5px;color:var(--text-muted);margin-top:8px;line-height:1.35">Soft limiter active to reduce distortion above 100%.</p>
+        </div>
+      `);
+      const rangeEl = $('popBoostRange');
+      const valEl = $('popBoostVal');
+      const syncPresetHighlight = cur => {
+        popoverEl.querySelectorAll('[data-boost-preset]').forEach(btn => {
+          btn.classList.toggle('play', Math.abs(Number(btn.dataset.boostPreset) - cur) < 0.01);
+        });
+      };
+      if (rangeEl) {
+        rangeEl.addEventListener('input', () => {
+          const p = Number(rangeEl.value);
+          if (valEl) valEl.textContent = p + '%';
+          setBoost(p / 100);
+          syncPresetHighlight(p / 100);
+        });
+      }
+      popoverEl.querySelectorAll('[data-boost-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const f = Number(btn.dataset.boostPreset);
+          setBoost(f);
+          if (rangeEl) rangeEl.value = String(Math.round(f * 100));
+          if (valEl) valEl.textContent = Math.round(f * 100) + '%';
+          syncPresetHighlight(f);
+        });
+      });
+    });
+  }
 
   $('speedBtn').addEventListener('click', e => {
     e.stopPropagation();
@@ -5403,6 +5525,19 @@
       toggleTheme();
       return;
     }
+    const boostPresetBtn = e.target.closest('[data-set-boost]');
+    if (boostPresetBtn) {
+      const f = Number(boostPresetBtn.dataset.setBoost);
+      setBoost(f);
+      const rEl = $('settingsBoostRange');
+      const vEl = $('settingsBoostVal');
+      if (rEl) rEl.value = String(Math.round(f * 100));
+      if (vEl) {
+        vEl.textContent = Math.round(f * 100) + '%';
+        vEl.style.color = f > 1 ? 'var(--accent)' : 'var(--text-primary)';
+      }
+      return;
+    }
     if (e.target.closest('#toggleNormalizeBtn')) {
       state.normalize = !state.normalize;
       audio.setNormalize(state.normalize);
@@ -5618,7 +5753,7 @@
 
   // Close overlays on outside click
   document.addEventListener('click', e => {
-    if (!e.target.closest('#popover') && !e.target.closest('#notifBtn') && !e.target.closest('#speedBtn') && !e.target.closest('#sleepTimerBtn')) {
+    if (!e.target.closest('#popover') && !e.target.closest('#notifBtn') && !e.target.closest('#speedBtn') && !e.target.closest('#sleepTimerBtn') && !e.target.closest('#boostBtn')) {
       popoverEl.classList.add('hidden');
     }
     if (!e.target.closest('#contextMenu')) {
