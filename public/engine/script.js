@@ -88,6 +88,11 @@
       eqPreset: 'Flat',
       normalize: true,
       autoplay: true,
+      extPromptEnabled: true,
+      extPromptDismissed: false,
+      miniTabEnabled: true,
+      alwaysOnTopEnabled: true,
+      extSyncEnabled: true,
       theme: 'dark', // 'dark' | 'light'
       accentColor: '#e84118',
       uiVersion: 3,
@@ -2138,6 +2143,34 @@
         <div class="settings-row">
           <div><h4>Reset Local Data</h4><p>Restore default playlists, likes, and preferences</p></div>
           <button class="btn-danger" id="settingsResetBtn">Reset Everything</button>
+        </div>
+      </div>
+      <div class="settings-group">
+        <div class="settings-row">
+          <div>
+            <h4>Browser Extension</h4>
+            <p>Status: <strong style="color:${document.documentElement.dataset.noappmusicExt ? 'var(--accent)' : 'var(--text-secondary)'}">${document.documentElement.dataset.noappmusicExt ? `Installed (v${esc(document.documentElement.dataset.noappmusicExt)})` : 'Not detected'}</strong> • Control playback &amp; amplifier from any tab</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a href="/noappmusic-extension.zip" download="noappmusic-extension.zip" class="btn-primary" style="text-decoration:none">Download .zip</a>
+            <button type="button" class="outline-pill-btn" id="extInstallGuideBtn">How to install</button>
+          </div>
+        </div>
+        <div class="settings-row">
+          <div><h4>Show Extension Download Prompt</h4><p>Ask to download the extension when it isn&apos;t installed</p></div>
+          <button class="toggle-switch ${state.extPromptEnabled !== false ? 'on' : ''}" id="toggleExtPromptBtn" aria-label="Toggle extension download prompt"></button>
+        </div>
+        <div class="settings-row">
+          <div><h4>Floating Mini Tab</h4><p>Show a compact side tab on the main window when the extension is installed</p></div>
+          <button class="toggle-switch ${state.miniTabEnabled !== false ? 'on' : ''}" id="toggleMiniTabBtn" aria-label="Toggle floating mini tab"></button>
+        </div>
+        <div class="settings-row">
+          <div><h4>Always-on-Top Mini Window (PiP)</h4><p>Enable pinning the mini player above all other apps in Chrome/Edge</p></div>
+          <button class="toggle-switch ${state.alwaysOnTopEnabled !== false ? 'on' : ''}" id="toggleAlwaysOnTopBtn" aria-label="Toggle always-on-top mini window"></button>
+        </div>
+        <div class="settings-row">
+          <div><h4>Sync Playback to Extension</h4><p>Allow the browser extension popup to read and control playback</p></div>
+          <button class="toggle-switch ${state.extSyncEnabled !== false ? 'on' : ''}" id="toggleExtSyncBtn" aria-label="Toggle extension playback sync"></button>
         </div>
       </div>
     `;
@@ -5551,6 +5584,55 @@
       renderSettingsView();
       return;
     }
+    if (e.target.closest('#toggleExtPromptBtn')) {
+      state.extPromptEnabled = !(state.extPromptEnabled !== false);
+      if (state.extPromptEnabled) state.extPromptDismissed = false;
+      saveState();
+      window.dispatchEvent(new CustomEvent('noappmusic:prefs-changed'));
+      renderSettingsView();
+      return;
+    }
+    if (e.target.closest('#toggleMiniTabBtn')) {
+      state.miniTabEnabled = !(state.miniTabEnabled !== false);
+      saveState();
+      window.dispatchEvent(new CustomEvent('noappmusic:prefs-changed'));
+      renderSettingsView();
+      return;
+    }
+    if (e.target.closest('#toggleAlwaysOnTopBtn')) {
+      state.alwaysOnTopEnabled = !(state.alwaysOnTopEnabled !== false);
+      saveState();
+      window.dispatchEvent(new CustomEvent('noappmusic:prefs-changed'));
+      renderSettingsView();
+      return;
+    }
+    if (e.target.closest('#toggleExtSyncBtn')) {
+      state.extSyncEnabled = !(state.extSyncEnabled !== false);
+      saveState();
+      window.dispatchEvent(new CustomEvent('noappmusic:prefs-changed'));
+      renderSettingsView();
+      return;
+    }
+    if (e.target.closest('#extInstallGuideBtn')) {
+      openModal(`
+        <div class="modal-header">
+          <h2>Install Browser Extension</h2>
+          <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:var(--text-secondary);line-height:1.55">
+          <p><strong style="color:var(--text-primary)">1.</strong> Download and unzip <code style="font-family:var(--font-mono)">noappmusic-extension.zip</code>.</p>
+          <p><strong style="color:var(--text-primary)">2.</strong> Open <code style="font-family:var(--font-mono)">chrome://extensions</code> (or <code style="font-family:var(--font-mono)">edge://extensions</code>) and turn on <strong>Developer mode</strong>.</p>
+          <p><strong style="color:var(--text-primary)">3.</strong> Click <strong>Load unpacked</strong> and select the unzipped folder. Refresh this page to connect.</p>
+        </div>
+        <div class="modal-actions">
+          <a href="/noappmusic-extension.zip" download="noappmusic-extension.zip" class="btn-primary" style="text-decoration:none">Download .zip</a>
+          <button class="btn-secondary" id="modalCancelBtn">Close</button>
+        </div>
+      `);
+      const mc = $('modalCloseBtn'); if (mc) mc.addEventListener('click', closeModal);
+      const mca = $('modalCancelBtn'); if (mca) mca.addEventListener('click', closeModal);
+      return;
+    }
     if (e.target.closest('#settingsOpenEqBtn')) { openEqModal(); return; }
     if (e.target.closest('#settingsRefreshCacheBtn')) {
       if (navigator.serviceWorker && navigator.serviceWorker.controller) {
@@ -5821,6 +5903,90 @@
     updateOfflineStatusUI();
     toast('You are offline — local folders & offline mixes keep playing');
     if (currentRoute().view === 'home' || currentRoute().view === 'search' || currentRoute().view === 'settings') renderMainView();
+  });
+
+  // =========================================================================
+  // Browser Extension & Mini-Player Bridge
+  // =========================================================================
+  function getBridgeState() {
+    const t = getTrack(runtime.currentTrackId) || DATA.TRACKS[0];
+    return {
+      title: t ? t.title : 'Nothing playing',
+      artist: t ? trackArtistName(t) : 'NoAppMusic Local',
+      cover: t ? t.cover : '/image/img1.jpg',
+      isPlaying: !!audio.isPlaying,
+      currentTime: audio.getCurrentTime() || 0,
+      duration: audio.getDuration() || (t ? t.duration : 0) || 0,
+      shuffle: !!state.shuffle,
+      repeat: state.repeat || 'off',
+      liked: !!(t && state.likedIds.includes(t.id)),
+      muted: !!state.muted,
+      volume: Number(state.volume ?? 0.72),
+      volumeBoost: Number(state.volumeBoost || 1),
+      theme: state.theme || 'dark',
+      extPromptEnabled: state.extPromptEnabled !== false,
+      extPromptDismissed: !!state.extPromptDismissed,
+      miniTabEnabled: state.miniTabEnabled !== false,
+      alwaysOnTopEnabled: state.alwaysOnTopEnabled !== false,
+      extSyncEnabled: state.extSyncEnabled !== false
+    };
+  }
+
+  function execBridgeCommand(command, value) {
+    if (command === 'playPause') togglePlayPause();
+    else if (command === 'prev') prevTrack();
+    else if (command === 'next') nextTrack(false);
+    else if (command === 'toggleShuffle') toggleShuffle();
+    else if (command === 'cycleRepeat') cycleRepeat();
+    else if (command === 'toggleLike') toggleLike(runtime.currentTrackId);
+    else if (command === 'toggleMute') {
+      state.muted = !state.muted;
+      audio.setMuted(state.muted);
+      saveState();
+      updatePlayerUI();
+    } else if (command === 'setVolume') {
+      const v = Math.max(0, Math.min(1, Number(value)));
+      state.volume = v;
+      state.muted = v === 0;
+      audio.setVolume(v);
+      audio.setMuted(state.muted);
+      saveState();
+      updatePlayerUI();
+    } else if (command === 'setBoost') {
+      setBoost(Number(value));
+    } else if (command === 'seek') {
+      audio.seek(Number(value) || 0);
+    } else if (command === 'toggleTheme') {
+      toggleTheme();
+    } else if (command === 'dismissExtPrompt') {
+      state.extPromptDismissed = true;
+      saveState();
+      window.dispatchEvent(new CustomEvent('noappmusic:prefs-changed'));
+    } else if (command === 'openMiniTab') {
+      window.dispatchEvent(new CustomEvent('noappmusic:open-mini-tab'));
+    } else if (command === 'openSettings') {
+      navigate({ view: 'settings' });
+    }
+    return getBridgeState();
+  }
+
+  window.__NOAPPMUSIC_BRIDGE__ = {
+    getState: getBridgeState,
+    exec: execBridgeCommand
+  };
+
+  window.addEventListener('message', event => {
+    if (event.source !== window || !event.data || event.data.source !== 'noappmusic-ext') return;
+    if (event.data.type === 'GET_STATE' || event.data.type === 'COMMAND') {
+      if (state.extSyncEnabled === false) {
+        window.postMessage({ source: 'noappmusic-app', reqId: event.data.reqId, state: null }, '*');
+        return;
+      }
+      const nextState = event.data.type === 'COMMAND'
+        ? execBridgeCommand(event.data.command, event.data.value)
+        : getBridgeState();
+      window.postMessage({ source: 'noappmusic-app', reqId: event.data.reqId, state: nextState }, '*');
+    }
   });
 
   // =========================================================================

@@ -16,6 +16,7 @@ import CloudAccountControls from '@/components/CloudAccountControls';
 import HeaderOverflowMenu from '@/components/HeaderOverflowMenu';
 import MotionProvider from '@/components/MotionProvider';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import ExtensionControls from '@/components/ExtensionControls';
 
 interface NoAppMusicClientProps {
   serverMode: 'local' | 'proxy';
@@ -554,6 +555,9 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
 
       {/* Toast Stack */}
       <div id="toastStack" className="toast-stack" aria-live="polite"></div>
+
+      {/* Browser Extension Download Prompt & Always-on-Top Mini Deck Tab */}
+      <ExtensionControls />
     </>
   );
 }

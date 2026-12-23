@@ -86,14 +86,14 @@
   color: var(--text-primary);
 }
 
-/* Razor-Hairline Top Bar — True 3-Column Centered Grid */
+/* Razor-Hairline Top Bar — True Centered Grid That NEVER Overlaps */
 .topbar {
   position: relative;
   z-index: 30;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   height: var(--topbar-h);
   padding: 0 36px;
   background: var(--bg-black);
@@ -157,7 +157,7 @@
   align-items: stretch;
   justify-self: center;
   height: 100%;
-  gap: 28px;
+  gap: 24px;
   flex-shrink: 0;
 }
 .top-nav-tab {

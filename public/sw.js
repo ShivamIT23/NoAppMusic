@@ -6,7 +6,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-next-v17';
+const CACHE_NAME = 'noappmusic-next-v19';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',

@@ -500,6 +500,22 @@
 }
 
 /* Responsive */
+@media (max-width: 1260px) {
+  .topbar {
+    padding: 0 20px;
+    gap: 12px;
+  }
+  .brand-tag {
+    display: none;
+  }
+  .top-nav-pills {
+    gap: 16px;
+  }
+  .hide-md {
+    display: none !important;
+  }
+}
+
 @media (max-width: 1080px) {
   .local-hero-card {
     grid-template-columns: 1fr;
@@ -530,8 +546,19 @@
   .search-top-split {
     grid-template-columns: 1fr;
   }
-  .hide-md {
-    display: none !important;
+}
+
+@media (max-width: 920px) {
+  .top-nav-tab .nav-idx {
+    display: none;
+  }
+  #openFolderTopBtn span {
+    display: none;
+  }
+  #openFolderTopBtn {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
   }
 }
 
