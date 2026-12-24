@@ -124,16 +124,40 @@
 }
 .local-hero-card h2 {
   font-family: var(--font-display);
-  font-size: clamp(44px, 5.4vw, 76px);
-  font-weight: 400;
-  letter-spacing: -1.6px;
+  font-size: clamp(44px, 5.8vw, 78px);
+  font-weight: 800;
+  letter-spacing: -2.2px;
   line-height: 0.98;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   color: var(--text-primary);
+  font-style: normal;
 }
 .local-hero-card h2 em {
-  font-style: italic;
+  font-style: normal;
   color: var(--accent);
+}
+.local-hero-price-note {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.local-hero-price-note a {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.local-hero-price-note a:hover {
+  text-decoration: underline;
+}
+.local-hero-photo {
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--rule-strong);
+  box-shadow: var(--depth-cover);
+  display: block;
 }
 .local-hero-card p {
   font-size: 15.5px;

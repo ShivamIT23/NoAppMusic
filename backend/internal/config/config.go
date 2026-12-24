@@ -20,6 +20,7 @@ type Config struct {
 	EnableDemoBilling  bool
 	EnableLocalDisk    bool
 	CookieSecure       bool
+	AdminAPIToken      string
 	CloudflareAcctID   string
 	CloudflareAPIToken string
 	D1DatabaseID       string
@@ -137,6 +138,7 @@ func Load() *Config {
 		EnableDemoBilling:  enableDemoBilling,
 		EnableLocalDisk:    enableLocalDisk,
 		CookieSecure:       cookieSecure,
+		AdminAPIToken:      strings.TrimSpace(os.Getenv("ADMIN_API_TOKEN")),
 		CloudflareAcctID:   cfAcct,
 		CloudflareAPIToken: strings.TrimSpace(os.Getenv("CLOUDFLARE_API_TOKEN")),
 		D1DatabaseID:       dbID,

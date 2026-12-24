@@ -6,7 +6,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-next-v34';
+const CACHE_NAME = 'noappmusic-next-v36';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -23,6 +23,7 @@ const APP_SHELL = [
   '/image/favicon-32x32.png',
   '/image/favicon-16x16.png',
   '/image/img1.jpg',
+  '/image/hero.png',
   '/ink.png'
 ];
 

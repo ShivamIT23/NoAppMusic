@@ -127,6 +127,13 @@ CREATE TABLE IF NOT EXISTS user_cloud_tracks (
 CREATE INDEX IF NOT EXISTS idx_uct_user ON user_cloud_tracks(user_id);
 CREATE INDEX IF NOT EXISTS idx_uct_sha ON user_cloud_tracks(sha256);
 
+-- Editable site content managed via admin API (/api/admin/site-content/{id})
+CREATE TABLE IF NOT EXISTS site_content (
+  id TEXT PRIMARY KEY,
+  content_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 -- Seed 3 monthly pricing plans
 INSERT OR IGNORE INTO pricing_plans (
   id, name, slug, price_monthly_cents, currency, storage_limit_bytes, playlist_limit,

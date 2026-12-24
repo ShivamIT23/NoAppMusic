@@ -137,7 +137,6 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
             <button className="brand-btn" id="brandBtn" title="NoAppMusic Home" aria-label="NoAppMusic Home">
               <img src="/image/logo.svg" alt="NoAppMusic" className="brand-logo" />
               <span className="brand-name">NoAppMusic</span>
-              <span className="brand-tag">LOCAL</span>
             </button>
             <div className="history-nav" aria-hidden="true">
               <button className="circle-icon-btn" id="navBackBtn" aria-label="Go back" disabled>
@@ -149,7 +148,7 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
             </div>
           </div>
 
-          {/* Swiss Indexed Editorial Navigation */}
+          {/* Clean 3-Link Primary Navigation (UI 2.0) */}
           <nav className="top-nav-pills" aria-label="Primary navigation">
             <button
               type="button"
@@ -157,7 +156,6 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
               data-topnav="home"
               onClick={() => document.getElementById('homeNavBtn')?.click()}
             >
-              <span className="nav-idx">01</span>
               <span>Home</span>
             </button>
             <button
@@ -166,30 +164,11 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
               data-topnav="local"
               onClick={() => (document.querySelector('.mobile-nav-btn[data-mnav="local"]') as HTMLElement | null)?.click()}
             >
-              <span className="nav-idx">02</span>
               <span>Folders</span>
             </button>
-            <button
-              type="button"
-              className="top-nav-tab"
-              data-topnav="search"
-              onClick={() => {
-                (document.querySelector('.mobile-nav-btn[data-mnav="search"]') as HTMLElement | null)?.click();
-                setTimeout(() => document.getElementById('globalSearchInput')?.focus(), 80);
-              }}
-            >
-              <span className="nav-idx">03</span>
-              <span>Search</span>
-            </button>
-            <button
-              type="button"
-              className="top-nav-tab"
-              data-topnav="library"
-              onClick={() => (document.querySelector('.mobile-nav-btn[data-mnav="library"]') as HTMLElement | null)?.click()}
-            >
-              <span className="nav-idx">04</span>
-              <span>Library</span>
-            </button>
+            <a className="top-nav-tab" href="/pricing" style={{ textDecoration: 'none' }}>
+              <span>Pricing</span>
+            </a>
           </nav>
 
           {/* Compact Search trigger/bar integrated neatly */}

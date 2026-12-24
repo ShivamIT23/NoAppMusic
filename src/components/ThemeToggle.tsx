@@ -59,15 +59,15 @@ export const VIEW_TRANSITION_INK_STYLES = `
   ::view-transition-new(root) {
     -webkit-mask-image: none;
     mask-image: none;
-    animation: slide-left-reveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: button-circle-reveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 }
-@keyframes slide-left-reveal {
+@keyframes button-circle-reveal {
   0% {
-    clip-path: inset(0 0 0 100%);
+    clip-path: circle(0% at var(--theme-x, 90%) var(--theme-y, 32px));
   }
   100% {
-    clip-path: inset(0 0 0 0);
+    clip-path: circle(150% at var(--theme-x, 90%) var(--theme-y, 32px));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -132,8 +132,25 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setThemeWithTransition = React.useCallback(
-    (nextTheme: Theme) => {
+    (nextTheme: Theme, event?: React.MouseEvent | MouseEvent) => {
       if (nextTheme === theme) return;
+
+      // Record click / button center so mobile circular reveal originates from the button
+      if (typeof document !== 'undefined') {
+        let x = window.innerWidth - 52;
+        let y = 30;
+        const target = event?.currentTarget as HTMLElement | null;
+        if (target && typeof target.getBoundingClientRect === 'function') {
+          const rect = target.getBoundingClientRect();
+          x = rect.left + rect.width / 2;
+          y = rect.top + rect.height / 2;
+        } else if (event && typeof event.clientX === 'number' && event.clientX > 0) {
+          x = event.clientX;
+          y = event.clientY;
+        }
+        document.documentElement.style.setProperty('--theme-x', `${Math.round(x)}px`);
+        document.documentElement.style.setProperty('--theme-y', `${Math.round(y)}px`);
+      }
 
       const doc = document as Document & {
         startViewTransition?: (cb: () => void) => unknown;
@@ -157,8 +174,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     [theme, applyTheme]
   );
 
-  const toggleTheme = React.useCallback(() => {
-    setThemeWithTransition(theme === 'dark' ? 'light' : 'dark');
+  const toggleTheme = React.useCallback((event?: React.MouseEvent | MouseEvent) => {
+    setThemeWithTransition(theme === 'dark' ? 'light' : 'dark', event);
   }, [theme, setThemeWithTransition]);
 
   React.useEffect(() => {

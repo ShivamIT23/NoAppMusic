@@ -37,7 +37,7 @@ func main() {
 	addr := cfg.Host + ":" + cfg.Port
 	httpSrv := &http.Server{
 		Addr:              addr,
-		Handler:           withSecurityHeaders(limiter.wrap(mux)),
+		Handler:           withSecurityHeaders(withCORS(cfg, limiter.wrap(mux))),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -66,6 +66,47 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func buildAllowedOrigins(cfg *config.Config) map[string]struct{} {
+	origins := map[string]struct{}{
+		"https://admin.noappmusic.online": {},
+	}
+	if cfg.Env != "production" {
+		origins["http://localhost:5174"] = struct{}{}
+		origins["http://127.0.0.1:5174"] = struct{}{}
+	}
+	for _, raw := range strings.Split(cfg.AllowedOrigin, ",") {
+		o := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if o != "" && o != "*" {
+			origins[o] = struct{}{}
+		}
+	}
+	return origins
+}
+
+func withCORS(cfg *config.Config, next http.Handler) http.Handler {
+	allowed := buildAllowedOrigins(cfg)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+		if origin != "" {
+			if _, ok := allowed[origin]; ok {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Add("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Token")
+				w.Header().Set("Access-Control-Max-Age", "86400")
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			} else if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }

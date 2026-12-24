@@ -193,6 +193,11 @@ var schemaStatements = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_uct_user ON user_cloud_tracks(user_id)`,
 	`CREATE INDEX IF NOT EXISTS idx_uct_sha ON user_cloud_tracks(sha256)`,
+	`CREATE TABLE IF NOT EXISTS site_content (
+		id TEXT PRIMARY KEY,
+		content_json TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
 }
 
 type Client struct {

@@ -1367,48 +1367,22 @@
     const heroHtml = `
       <section class="local-hero-card">
         <div class="local-hero-left">
-          <div class="local-hero-badge-row">
-            ${modeBadge}
-          </div>
-          <h2>Play your music.<br><em>Without the noise.</em></h2>
+          <h2>Play local music<br>files offline.</h2>
           <p>${runtime.serverMode
-            ? 'Stream songs directly from your computer with instant seeking, equalizer, and lyrics — nothing is ever uploaded.'
-            : 'Pick a folder or drop audio files anywhere on this window. Works offline right in your browser.'
+            ? 'Pick a folder on your PC. Instant offline playback, zero uploads.'
+            : 'Pick a folder on your phone or PC. Instant offline playback, zero uploads.'
           }</p>
           <div class="local-hero-actions">
-            <button class="btn-primary" id="localAutoScanBtn">Scan All Music</button>
-            <button class="btn-secondary" id="localOpenFolderBtn">${localFolders.length ? '+ Open Another Folder' : 'Open Music Folder'}</button>
-            <button class="btn-secondary" id="localViewUploadBtn">+ Add Audio Files</button>
+            <button class="btn-primary" id="localAutoScanBtn">Scan &amp; Play My Music</button>
             ${localTracks.length
-              ? `<button class="outline-pill-btn" data-quick-play-type="local" data-quick-play-id="local">Play All Local (${localTracks.length})</button>`
-              : ''
-            }
-            ${runtime.serverMode
-              ? `<button class="outline-pill-btn" id="localBrowsePathBtn">Browse Path…</button>`
-              : ''
+              ? `<button class="btn-secondary" data-quick-play-type="local" data-quick-play-id="local">Play All (${localTracks.length})</button>`
+              : `<button class="btn-secondary" id="localOpenFolderBtn">Open Folder</button>`
             }
           </div>
+          <div class="local-hero-price-note">Free forever locally · Cloud backup from <a href="/pricing">$4.99/mo</a></div>
         </div>
         <div class="local-hero-right">
-          <div class="local-hero-stats">
-            <div class="local-mini-stat">
-              <strong>${localFolders.length}</strong>
-              <span>Folder${localFolders.length === 1 ? '' : 's'}</span>
-            </div>
-            <div class="local-mini-stat">
-              <strong>${localTracks.length}</strong>
-              <span>Local Song${localTracks.length === 1 ? '' : 's'}</span>
-            </div>
-          </div>
-          <div class="format-chips" aria-label="Supported audio formats">
-            <span class="format-chip">MP3</span>
-            <span class="format-chip">FLAC</span>
-            <span class="format-chip">WAV</span>
-            <span class="format-chip">M4A</span>
-            <span class="format-chip">OGG</span>
-            <span class="format-chip">AAC</span>
-            <span class="format-chip">OPUS</span>
-          </div>
+          <img src="/image/hero.png" alt="NoAppMusic player preview" class="local-hero-photo" loading="eager">
         </div>
       </section>
     `;
