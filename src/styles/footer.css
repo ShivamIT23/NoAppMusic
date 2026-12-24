@@ -568,6 +568,9 @@
 }
 
 @media (max-width: 820px) {
+  .hide-mobile {
+    display: none !important;
+  }
   .hide-sm {
     display: none !important;
   }
@@ -835,10 +838,14 @@
   .mobile-nav {
     grid-row: 4;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     background: var(--bg-black);
     border-top: 1px solid var(--rule);
     height: 54px;
+  }
+  .mobile-nav-scan-btn {
+    color: var(--accent) !important;
+    font-weight: 700;
   }
   .mobile-nav-btn {
     display: flex;

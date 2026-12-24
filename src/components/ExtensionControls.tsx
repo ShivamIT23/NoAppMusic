@@ -671,7 +671,11 @@ export default function ExtensionControls() {
   const promptEnabled = bridge ? bridge.extPromptEnabled : fallbackPrefs.extPromptEnabled;
   const promptDismissed = bridge ? bridge.extPromptDismissed : fallbackPrefs.extPromptDismissed;
 
-  const promptEligible = mounted && !extInstalled && promptEnabled && !promptDismissed;
+  const isMobile =
+    vp.w <= 820 ||
+    (mounted && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+
+  const promptEligible = mounted && !isMobile && !extInstalled && promptEnabled && !promptDismissed;
   const showPrompt = promptEligible && !collapsedToOrb;
   const showOrb = promptEligible && collapsedToOrb;
 

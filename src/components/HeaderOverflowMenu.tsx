@@ -101,6 +101,7 @@ export default function HeaderOverflowMenu() {
         </MenuItem>
 
         <MenuItem
+          className="hide-mobile"
           component={Link}
           href="/extension"
           onClick={() => setAnchorEl(null)}

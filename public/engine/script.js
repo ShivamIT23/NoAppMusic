@@ -1282,7 +1282,8 @@
             : 'Pick a folder or drop audio files anywhere on this window. Works offline right in your browser.'
           }</p>
           <div class="local-hero-actions">
-            <button class="btn-primary" id="localOpenFolderBtn">${localFolders.length ? '+ Open Another Folder' : 'Open Music Folder'}</button>
+            <button class="btn-primary" id="localAutoScanBtn">Scan All Music</button>
+            <button class="btn-secondary" id="localOpenFolderBtn">${localFolders.length ? '+ Open Another Folder' : 'Open Music Folder'}</button>
             <button class="btn-secondary" id="localViewUploadBtn">+ Add Audio Files</button>
             ${localTracks.length
               ? `<button class="outline-pill-btn" data-quick-play-type="local" data-quick-play-id="local">Play All Local (${localTracks.length})</button>`
@@ -1748,7 +1749,11 @@
           <span class="folder-status-badge ${badgeClass}">${badgeLabel}</span>
         </div>
         <div>
-          <div class="folder-card-title" title="${esc(folder.name)}">${esc(folder.name)}</div>
+          <div class="folder-card-title" title="${esc(folder.dirPath || folder.name)}">${esc(folder.name)}</div>
+          ${folder.dirPath && folder.dirPath !== folder.name
+            ? `<div class="folder-card-sub" style="opacity:0.78;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(folder.dirPath)}">${esc(folder.dirPath)}</div>`
+            : ''
+          }
           <div class="folder-card-sub">${esc(metaText)}</div>
         </div>
         <div class="folder-card-actions">
@@ -1808,9 +1813,9 @@
     const heroDesc = activeFolder
       ? (activeFolder.needsPermission
         ? 'Browser remembers this folder from a previous visit. Click Reconnect to scan and play songs.'
-        : (activeFolder.source === 'server' && activeFolder.dirPath
-          ? `Streaming directly from ${activeFolder.dirPath} — zero upload, zero copying.`
-          : `Detected from your computer folder${subfolders.filter(s => s !== 'Root').length ? ` including ${subfolders.filter(s => s !== 'Root').length} subfolders` : ''}. Routed through the live 5-band Equalizer & Visualizer.`))
+        : (activeFolder.dirPath
+          ? `Path: ${activeFolder.dirPath} — zero upload, zero copying.`
+          : `Detected from your device folder${subfolders.filter(s => s !== 'Root').length ? ` including ${subfolders.filter(s => s !== 'Root').length} subfolders` : ''}. Routed through the live 5-band Equalizer & Visualizer.`))
       : (runtime.serverMode
         ? 'Streaming directly from your computer folders — no upload popup, no copying, instant seek.'
         : 'Select a music folder on your computer to play songs locally (never uploaded to the internet) through the live 5-band Equalizer & Visualizer.');
@@ -3680,9 +3685,105 @@
     }
   }
 
+  function splitDirAndFile(fullPath, fallbackFolder = 'Local Folder') {
+    const clean = String(fullPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const parts = clean.split('/').filter(Boolean);
+    if (parts.length <= 1) {
+      return {
+        dirPath: fallbackFolder,
+        folderName: fallbackFolder,
+        fileName: parts[0] || clean || 'track'
+      };
+    }
+    const fileName = parts[parts.length - 1];
+    const dirParts = parts.slice(0, -1);
+    return {
+      dirPath: dirParts.join(' / '),
+      folderName: dirParts[dirParts.length - 1],
+      fileName
+    };
+  }
+
+  function importItemsGroupedByPath(items, options = {}) {
+    const source = options.source || 'picker';
+    const rootName = options.rootName || 'Local Folder';
+    const groups = new Map();
+
+    items.forEach(({ file, relativePath }) => {
+      const { dirPath, folderName, fileName } = splitDirAndFile(relativePath, rootName);
+      if (!groups.has(dirPath)) {
+        groups.set(dirPath, { folderName, items: [] });
+      }
+      groups.get(dirPath).items.push({ file, relativePath: fileName });
+    });
+
+    const touchedFolders = [];
+    let totalSongs = 0;
+    let totalAdded = 0;
+    const sortedPaths = Array.from(groups.keys()).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+    sortedPaths.forEach(dirPath => {
+      const group = groups.get(dirPath);
+      let folder = localFolders.find(f => f.dirPath === dirPath && f.source !== 'server');
+      if (!folder) {
+        folder = {
+          id: uid('fld'),
+          name: group.folderName,
+          dirPath,
+          handle: options.handle || null,
+          trackIds: [],
+          subfolders: [],
+          source,
+          needsPermission: false,
+          cover: makeFolderCover(dirPath),
+          lastScanned: Date.now()
+        };
+        localFolders.unshift(folder);
+      } else if (options.handle && !folder.handle) {
+        folder.handle = options.handle;
+      }
+      const stats = upsertFolderTracks(folder, group.items);
+      totalSongs += stats.total;
+      totalAdded += stats.added;
+      touchedFolders.push(folder);
+    });
+
+    return { touchedFolders, folderCount: touchedFolders.length, totalSongs, totalAdded };
+  }
+
   async function scanFolderHandle(folder, options = {}) {
     const fileItems = [];
     await collectFilesFromHandle(folder.handle, '', fileItems);
+    // Group nested subdirectories into unique folders according to their path
+    const rootLabel = folder.name || (folder.handle && folder.handle.name) || 'Music Folder';
+    const prefixed = fileItems.map(({ file, relativePath }) => ({
+      file,
+      relativePath: relativePath ? `${rootLabel}/${relativePath}` : rootLabel
+    }));
+    const hasSubdirs = fileItems.some(item => item.relativePath.includes('/'));
+    if (hasSubdirs) {
+      const result = importItemsGroupedByPath(prefixed, {
+        source: 'handle',
+        rootName: rootLabel,
+        handle: folder.handle
+      });
+      // Remove empty placeholder root folder if every song moved into unique path subfolders
+      const rootHasDirectFiles = result.touchedFolders.some(f => f.dirPath === rootLabel);
+      if (!rootHasDirectFiles && folder.dirPath !== rootLabel) {
+        const placeholderIdx = localFolders.findIndex(f => f.id === folder.id && f.trackIds.length === 0);
+        if (placeholderIdx >= 0) localFolders.splice(placeholderIdx, 1);
+      }
+      renderLibrary();
+      renderMainView();
+      if (!options.silent) {
+        toast(`Found ${result.totalSongs} song${result.totalSongs === 1 ? '' : 's'} in ${result.folderCount} unique folder${result.folderCount === 1 ? '' : 's'}`, 'success');
+      }
+      if (options.autoplay && result.touchedFolders.length && result.touchedFolders[0].trackIds.length) {
+        const first = result.touchedFolders[0];
+        playContext(first.trackIds, first.trackIds[0], first.dirPath || first.name);
+      }
+      return { added: result.totalAdded, removed: 0, total: result.totalSongs };
+    }
     const stats = upsertFolderTracks(folder, fileItems);
     renderLibrary();
     if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
@@ -3864,45 +3965,26 @@
       toast('No supported audio files found in that folder', 'danger');
       return;
     }
-    // Group by root folder from webkitRelativePath
-    const groups = new Map();
-    files.forEach(file => {
-      const relFull = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
-      const parts = relFull.split('/');
-      const rootName = parts.length > 1 ? parts[0] : 'Local Folder';
-      const innerRel = parts.length > 1 ? parts.slice(1).join('/') : file.name;
-      if (!groups.has(rootName)) groups.set(rootName, []);
-      groups.get(rootName).push({ file, relativePath: innerRel });
-    });
+    const items = files.map(file => ({
+      file,
+      relativePath: (file.webkitRelativePath || file.name).replace(/\\/g, '/')
+    }));
+    const result = importItemsGroupedByPath(items, { source: 'picker', rootName: 'Local Folder' });
 
-    let lastFolder = null;
-    groups.forEach((items, rootName) => {
-      let folder = localFolders.find(f => f.name === rootName && f.source !== 'handle');
-      if (!folder) {
-        folder = {
-          id: uid('fld'),
-          name: rootName,
-          handle: null,
-          trackIds: [],
-          subfolders: [],
-          source: 'picker',
-          needsPermission: false,
-          cover: makeFolderCover(rootName),
-          lastScanned: Date.now()
-        };
-        localFolders.unshift(folder);
-      }
-      const stats = upsertFolderTracks(folder, items);
-      const subCount = folder.subfolders.filter(s => s !== 'Root').length;
-      toast(`Detected ${stats.total} song${stats.total === 1 ? '' : 's'} in "${rootName}"${subCount ? ` (${subCount} subfolder${subCount === 1 ? '' : 's'})` : ''}`, 'success');
-      lastFolder = folder;
-    });
+    toast(
+      `Found ${result.totalSongs} song${result.totalSongs === 1 ? '' : 's'} across ${result.folderCount} unique folder${result.folderCount === 1 ? '' : 's'}`,
+      'success'
+    );
 
     renderLibrary();
-    if (lastFolder) {
-      navigate({ view: 'local', folderId: lastFolder.id });
-      if (lastFolder.trackIds.length) {
-        playContext(lastFolder.trackIds, lastFolder.trackIds[0], lastFolder.name);
+    // Show the Local Files hub so the user immediately sees all unique folders grouped by path
+    if (result.folderCount > 1) {
+      navigate({ view: 'local' });
+    } else if (result.touchedFolders.length) {
+      const onlyFolder = result.touchedFolders[0];
+      navigate({ view: 'local', folderId: onlyFolder.id });
+      if (onlyFolder.trackIds.length) {
+        playContext(onlyFolder.trackIds, onlyFolder.trackIds[0], onlyFolder.dirPath || onlyFolder.name);
       }
     }
   }
@@ -5351,6 +5433,7 @@
       const m = btn.dataset.mnav;
       if (m === 'home') navigate({ view: 'home' });
       else if (m === 'local') navigate({ view: 'local' });
+      else if (m === 'scan') openMobileAutoScanModal();
       else if (m === 'search') navigate({ view: 'search' });
       else if (m === 'library') navigate({ view: 'library' });
     });

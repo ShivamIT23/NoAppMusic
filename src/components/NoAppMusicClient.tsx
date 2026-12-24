@@ -373,6 +373,10 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
             <FolderOpenRoundedIcon sx={{ fontSize: 22 }} />
             <span>Folders</span>
           </button>
+          <button className="mobile-nav-btn mobile-nav-scan-btn" data-mnav="scan" aria-label="Scan phone for all music">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><path d="M9 17V9l7-2v8"></path><circle cx="7.5" cy="17" r="1.5"></circle><circle cx="14.5" cy="15" r="1.5"></circle></svg>
+            <span>Scan</span>
+          </button>
           <button className="mobile-nav-btn" data-mnav="search">
             <SearchRoundedIcon sx={{ fontSize: 22 }} />
             <span>Search</span>
