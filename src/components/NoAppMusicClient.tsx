@@ -20,12 +20,14 @@ import ExtensionControls from '@/components/ExtensionControls';
 
 interface NoAppMusicClientProps {
   serverMode: 'local' | 'proxy';
+  initialSiteContent?: Record<string, unknown> | null;
 }
 
 declare global {
   interface Window {
     __NOAPPMUSIC_BOOTED__?: boolean;
     __NOAPPMUSIC_ENGINE_LOADING__?: boolean;
+    __NOAPPMUSIC_SITE_CONTENT__?: Record<string, unknown> | null;
   }
 }
 
@@ -54,8 +56,16 @@ function loadScriptOnce(src: string): Promise<void> {
   });
 }
 
-export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) {
+export default function NoAppMusicClient({ serverMode, initialSiteContent = null }: NoAppMusicClientProps) {
   useEffect(() => {
+    window.__NOAPPMUSIC_SITE_CONTENT__ = initialSiteContent;
+    if (initialSiteContent) {
+      try {
+        localStorage.setItem('noappmusic_site_content_v1', JSON.stringify(initialSiteContent));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
     let meta = document.querySelector('meta[name="noappmusic-server-mode"]') as HTMLMetaElement | null;
     if (!meta) {
       meta = document.createElement('meta');

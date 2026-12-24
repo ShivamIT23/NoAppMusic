@@ -7028,6 +7028,59 @@
     }
   });
 
+  function applySiteContent(content) {
+    if (!content || typeof content !== 'object') return;
+    runtime.siteContent = content;
+    try {
+      localStorage.setItem('noappmusic_site_content_v1', JSON.stringify(content));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    // Apply brand name, logo & accent color when provided
+    if (content.brand) {
+      if (typeof content.brand.name === 'string' && content.brand.name.trim()) {
+        document.querySelectorAll('.brand-name').forEach(el => {
+          el.textContent = content.brand.name.trim();
+        });
+      }
+      if (typeof content.brand.logoUrl === 'string' && /^https?:\/\/|^\//i.test(content.brand.logoUrl.trim())) {
+        document.querySelectorAll('.brand-logo').forEach(el => {
+          el.setAttribute('src', content.brand.logoUrl.trim());
+        });
+      }
+      if (typeof content.brand.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(content.brand.accentColor.trim())) {
+        document.documentElement.style.setProperty('--accent', content.brand.accentColor.trim());
+      }
+    }
+
+    // Apply top navigation labels/links when provided
+    if (Array.isArray(content.nav) && content.nav.length > 0) {
+      const tabs = document.querySelectorAll('.top-nav-pills .top-nav-tab');
+      content.nav.forEach((item, idx) => {
+        if (!tabs[idx] || !item || typeof item.label !== 'string') return;
+        const span = tabs[idx].querySelector('span');
+        if (span) span.textContent = item.label;
+        if (tabs[idx].tagName === 'A' && typeof item.href === 'string' && item.href.trim()) {
+          tabs[idx].setAttribute('href', item.href.trim());
+        }
+      });
+    }
+  }
+
+  function hydrateInitialSiteContent() {
+    if (window.__NOAPPMUSIC_SITE_CONTENT__ && typeof window.__NOAPPMUSIC_SITE_CONTENT__ === 'object') {
+      applySiteContent(window.__NOAPPMUSIC_SITE_CONTENT__);
+      return;
+    }
+    try {
+      const raw = localStorage.getItem('noappmusic_site_content_v1');
+      if (raw) applySiteContent(JSON.parse(raw));
+    } catch {
+      // Ignore malformed cache
+    }
+  }
+
   async function loadSiteContent() {
     try {
       const res = await fetch('/api/site-content/default', { cache: 'no-store' });
@@ -7035,49 +7088,21 @@
       const data = await res.json();
       const content = data && data.content;
       if (!content || typeof content !== 'object') return;
-      runtime.siteContent = content;
-
-      // Apply brand name, logo & accent color when provided
-      if (content.brand) {
-        if (typeof content.brand.name === 'string' && content.brand.name.trim()) {
-          document.querySelectorAll('.brand-name').forEach(el => {
-            el.textContent = content.brand.name.trim();
-          });
-        }
-        if (typeof content.brand.logoUrl === 'string' && /^https?:\/\/|^\//i.test(content.brand.logoUrl.trim())) {
-          document.querySelectorAll('.brand-logo').forEach(el => {
-            el.setAttribute('src', content.brand.logoUrl.trim());
-          });
-        }
-        if (typeof content.brand.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(content.brand.accentColor.trim())) {
-          document.documentElement.style.setProperty('--accent', content.brand.accentColor.trim());
-        }
-      }
-
-      // Apply top navigation labels/links when provided
-      if (Array.isArray(content.nav) && content.nav.length > 0) {
-        const tabs = document.querySelectorAll('.top-nav-pills .top-nav-tab');
-        content.nav.forEach((item, idx) => {
-          if (!tabs[idx] || !item || typeof item.label !== 'string') return;
-          const span = tabs[idx].querySelector('span');
-          if (span) span.textContent = item.label;
-          if (tabs[idx].tagName === 'A' && typeof item.href === 'string' && item.href.trim()) {
-            tabs[idx].setAttribute('href', item.href.trim());
-          }
-        });
-      }
-
-      if (currentRoute().view === 'home') {
+      const prevJson = JSON.stringify(runtime.siteContent || null);
+      const nextJson = JSON.stringify(content);
+      applySiteContent(content);
+      if (prevJson !== nextJson && currentRoute().view === 'home') {
         renderHomeView();
       }
     } catch {
-      // Fall back silently to built-in defaults when offline or unconfigured
+      // Fall back silently to hydrated/cached content when offline or unconfigured
     }
   }
 
   // =========================================================================
   // Initial Boot
   // =========================================================================
+  hydrateInitialSiteContent();
   updateNotifUI();
   updateThemeUI();
   updateOfflineStatusUI();

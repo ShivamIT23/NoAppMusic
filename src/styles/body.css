@@ -82,10 +82,10 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(240px, 0.7fr);
-  align-items: end;
+  align-items: center;
   gap: 48px;
-  padding: 40px 0 42px;
-  margin-bottom: 42px;
+  padding: 28px 0 32px;
+  margin-bottom: 36px;
   border-bottom: 1px solid var(--rule-strong);
   background: transparent;
 }
