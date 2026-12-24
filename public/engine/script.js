@@ -3663,25 +3663,157 @@
     return { added, removed, total: newTrackIds.length };
   }
 
-  async function collectFilesFromHandle(dirHandle, prefix, out) {
+  const SKIP_SCAN_DIRS = new Set([
+    '.git', '.thumbnails', '.cache', '.trash', '.trashed', 'node_modules',
+    '__macosx', '$recycle.bin', 'system volume information', 'lost+found',
+    'android/data', 'android/obb'
+  ]);
+
+  let activeScanState = null;
+  let scanHideTimer = null;
+
+  function ensureScanBannerEl() {
+    let el = document.getElementById('scanProgressBanner');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'scanProgressBanner';
+    el.className = 'scan-progress-banner hidden';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.innerHTML = `
+      <div class="scan-progress-head">
+        <div>
+          <div class="scan-progress-title" id="scanBannerTitle">Scanning music…</div>
+          <div class="scan-progress-stats" id="scanBannerStats">0 songs • 0 folders</div>
+        </div>
+        <button type="button" class="scan-progress-btn" id="scanBannerActionBtn">Stop</button>
+      </div>
+      <div class="scan-progress-track">
+        <div class="scan-progress-fill indeterminate" id="scanBannerFill"></div>
+      </div>
+      <div class="scan-progress-path" id="scanBannerPath">Starting scan…</div>
+    `;
+    document.body.appendChild(el);
+    el.querySelector('#scanBannerActionBtn').addEventListener('click', () => {
+      if (activeScanState && !activeScanState.done) {
+        activeScanState.cancelled = true;
+        updateScanBanner({ title: 'Stopping scan…' });
+      } else {
+        hideScanBanner();
+      }
+    });
+    return el;
+  }
+
+  function updateScanBanner(info) {
+    if (scanHideTimer) {
+      clearTimeout(scanHideTimer);
+      scanHideTimer = null;
+    }
+    const el = ensureScanBannerEl();
+    el.classList.remove('hidden');
+    if (info.title != null) el.querySelector('#scanBannerTitle').textContent = info.title;
+    if (info.stats != null) el.querySelector('#scanBannerStats').textContent = info.stats;
+    if (info.path != null) el.querySelector('#scanBannerPath').textContent = info.path;
+    const fill = el.querySelector('#scanBannerFill');
+    const btn = el.querySelector('#scanBannerActionBtn');
+    if (typeof info.pct === 'number' && isFinite(info.pct)) {
+      fill.classList.remove('indeterminate');
+      fill.style.width = `${Math.max(2, Math.min(100, info.pct)).toFixed(1)}%`;
+    } else if (info.done) {
+      fill.classList.remove('indeterminate');
+      fill.style.width = '100%';
+    } else {
+      fill.classList.add('indeterminate');
+      fill.style.width = '';
+    }
+    if (btn) btn.textContent = info.done ? 'Close' : 'Stop';
+  }
+
+  function hideScanBanner() {
+    if (scanHideTimer) {
+      clearTimeout(scanHideTimer);
+      scanHideTimer = null;
+    }
+    const el = document.getElementById('scanProgressBanner');
+    if (el) el.classList.add('hidden');
+  }
+
+  function addSingleScannedTrack(file, relativePath, options = {}) {
+    const { dirPath, folderName, fileName } = splitDirAndFile(relativePath, options.rootName || 'Local Folder');
+    let folder = localFolders.find(f => f.dirPath === dirPath && f.source !== 'server');
+    if (!folder) {
+      folder = {
+        id: uid('fld'),
+        name: folderName,
+        dirPath,
+        handle: options.handle || null,
+        trackIds: [],
+        subfolders: [],
+        source: options.source || 'picker',
+        needsPermission: false,
+        cover: makeFolderCover(dirPath),
+        lastScanned: Date.now()
+      };
+      localFolders.unshift(folder);
+    } else if (options.handle && !folder.handle) {
+      folder.handle = options.handle;
+    }
+    const key = `${fileName.replace(/\\/g, '/')}|${file.size}|${file.lastModified || 0}`;
+    const existing = localTracks.find(t => t.folderId === folder.id && t.fileKey === key);
+    if (existing) {
+      if (!existing.fileRef) existing.fileRef = file;
+      return { folder, track: existing, added: false };
+    }
+    const entry = createLocalTrackEntry(file, fileName, folder);
+    localTracks.push(entry);
+    folder.trackIds.push(entry.id);
+    if (entry.subfolder && !folder.subfolders.includes(entry.subfolder)) {
+      folder.subfolders.push(entry.subfolder);
+    }
+    folder.needsPermission = false;
+    folder.lastScanned = Date.now();
+    return { folder, track: entry, added: true };
+  }
+
+  async function collectFilesFromHandle(dirHandle, prefix, out, opts = {}) {
+    const signal = opts.signal || null;
+    if (signal && signal.cancelled) return;
+    const subdirs = [];
     for await (const [name, entry] of dirHandle.entries()) {
+      if (signal && signal.cancelled) return;
       const rel = prefix ? `${prefix}/${name}` : name;
       if (entry.kind === 'file') {
+        if (opts.onFileSeen) opts.onFileSeen(rel);
+        // Fast extension pre-filter avoids expensive getFile() calls on images/videos/docs
+        if (!AUDIO_EXT_RE.test(name)) continue;
         try {
           const file = await entry.getFile();
           if (isAudioFile(file)) {
-            out.push({ file, relativePath: rel });
+            const item = { file, relativePath: rel };
+            out.push(item);
+            if (opts.onAudioFound) opts.onAudioFound(item);
           }
         } catch (e) {
           // Skip unreadable files gracefully
         }
       } else if (entry.kind === 'directory') {
-        try {
-          await collectFilesFromHandle(entry, rel, out);
-        } catch (e) {
-          // Skip restricted subfolders gracefully
-        }
+        const lowerName = name.toLowerCase();
+        const lowerRel = rel.toLowerCase();
+        if (SKIP_SCAN_DIRS.has(lowerName) || SKIP_SCAN_DIRS.has(lowerRel)) continue;
+        subdirs.push({ handle: entry, rel });
       }
+    }
+    // Scan subdirectories in bounded parallel batches for much faster mobile traversal
+    const CONCURRENCY = 5;
+    for (let i = 0; i < subdirs.length; i += CONCURRENCY) {
+      if (signal && signal.cancelled) return;
+      const batch = subdirs.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        batch.map(d =>
+          collectFilesFromHandle(d.handle, d.rel, out, opts).catch(() => {})
+        )
+      );
     }
   }
 
@@ -3753,60 +3885,96 @@
 
   async function scanFolderHandle(folder, options = {}) {
     const fileItems = [];
-    await collectFilesFromHandle(folder.handle, '', fileItems);
-    // Group nested subdirectories into unique folders according to their path
     const rootLabel = folder.name || (folder.handle && folder.handle.name) || 'Music Folder';
-    const prefixed = fileItems.map(({ file, relativePath }) => ({
-      file,
-      relativePath: relativePath ? `${rootLabel}/${relativePath}` : rootLabel
-    }));
-    const hasSubdirs = fileItems.some(item => item.relativePath.includes('/'));
-    if (hasSubdirs) {
-      const result = importItemsGroupedByPath(prefixed, {
-        source: 'handle',
-        rootName: rootLabel,
-        handle: folder.handle
-      });
-      // Remove empty placeholder root folder if every song moved into unique path subfolders
-      const rootHasDirectFiles = result.touchedFolders.some(f => f.dirPath === rootLabel);
-      if (!rootHasDirectFiles && folder.dirPath !== rootLabel) {
-        const placeholderIdx = localFolders.findIndex(f => f.id === folder.id && f.trackIds.length === 0);
-        if (placeholderIdx >= 0) localFolders.splice(placeholderIdx, 1);
-      }
-      renderLibrary();
-      renderMainView();
-      if (!options.silent) {
-        toast(`Found ${result.totalSongs} song${result.totalSongs === 1 ? '' : 's'} in ${result.folderCount} unique folder${result.folderCount === 1 ? '' : 's'}`, 'success');
-      }
-      if (options.autoplay && result.touchedFolders.length && result.touchedFolders[0].trackIds.length) {
-        const first = result.touchedFolders[0];
-        playContext(first.trackIds, first.trackIds[0], first.dirPath || first.name);
-      }
-      return { added: result.totalAdded, removed: 0, total: result.totalSongs };
-    }
-    const stats = upsertFolderTracks(folder, fileItems);
-    renderLibrary();
-    if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
+    const signal = { cancelled: false, done: false };
+    activeScanState = signal;
+    const touchedFolderIds = new Set();
+    let seenCount = 0;
+    let foundCount = 0;
+    let addedCount = 0;
+    let lastRender = 0;
 
     if (!options.silent) {
-      if (stats.total === 0) {
-        toast(`No supported audio files found in "${folder.name}"`);
-      } else if (options.isRescan) {
-        if (stats.added || stats.removed) {
-          toast(`Rescanned "${folder.name}": ${stats.added} added, ${stats.removed} removed`, 'success');
-        } else {
-          toast(`"${folder.name}" is up to date (${stats.total} songs)`);
-        }
-      } else {
-        const subCount = folder.subfolders.filter(s => s !== 'Root').length;
-        toast(`Detected ${stats.total} song${stats.total === 1 ? '' : 's'} in "${folder.name}"${subCount ? ` (${subCount} subfolder${subCount === 1 ? '' : 's'})` : ''}`, 'success');
-      }
+      updateScanBanner({
+        title: `Scanning "${rootLabel}"…`,
+        stats: '0 songs • 0 folders • 0 checked',
+        path: rootLabel,
+        done: false
+      });
     }
 
-    if (options.autoplay && folder.trackIds.length) {
-      playContext(folder.trackIds, folder.trackIds[0], folder.name);
+    const flushUI = (force = false) => {
+      if (options.silent) return;
+      const now = performance.now();
+      if (!force && now - lastRender < 260) return;
+      lastRender = now;
+      renderLibrary();
+      const v = currentRoute().view;
+      if (v === 'local' || v === 'home') renderMainView();
+    };
+
+    await collectFilesFromHandle(folder.handle, '', fileItems, {
+      signal,
+      onFileSeen: rel => {
+        seenCount++;
+        if (!options.silent && seenCount % 25 === 0) {
+          updateScanBanner({
+            stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
+            path: `${rootLabel}/${rel}`
+          });
+        }
+      },
+      onAudioFound: ({ file, relativePath }) => {
+        const prefixedRel = relativePath ? `${rootLabel}/${relativePath}` : `${rootLabel}/${file.name}`;
+        const res = addSingleScannedTrack(file, prefixedRel, {
+          source: 'handle',
+          rootName: rootLabel,
+          handle: folder.handle
+        });
+        foundCount++;
+        if (res.added) addedCount++;
+        touchedFolderIds.add(res.folder.id);
+        if (!options.silent) {
+          updateScanBanner({
+            stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
+            path: res.folder.dirPath || rootLabel
+          });
+          // Render immediately on the very first song so the user can hit Play right away!
+          flushUI(foundCount === 1);
+        }
+      }
+    });
+
+    signal.done = true;
+    // Remove empty placeholder root folder if every song moved into unique path subfolders
+    if (touchedFolderIds.size > 0 && !touchedFolderIds.has(folder.id) && folder.trackIds.length === 0) {
+      const placeholderIdx = localFolders.findIndex(f => f.id === folder.id && f.trackIds.length === 0);
+      if (placeholderIdx >= 0) localFolders.splice(placeholderIdx, 1);
     }
-    return stats;
+
+    flushUI(true);
+    if (!options.silent) {
+      const summary = signal.cancelled
+        ? `Scan stopped — ${foundCount} song${foundCount === 1 ? '' : 's'} ready to play`
+        : `Scan complete — ${foundCount} song${foundCount === 1 ? '' : 's'} in ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`;
+      updateScanBanner({
+        title: summary,
+        stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
+        path: signal.cancelled ? 'You can keep playing discovered songs or scan again.' : 'Grouped by unique folder path.',
+        done: true
+      });
+      scanHideTimer = setTimeout(hideScanBanner, 5000);
+      toast(summary, foundCount ? 'success' : '');
+    }
+
+    if (options.autoplay && !audio.isPlaying && touchedFolderIds.size) {
+      const firstId = Array.from(touchedFolderIds)[0];
+      const first = getFolder(firstId);
+      if (first && first.trackIds.length) {
+        playContext(first.trackIds, first.trackIds[0], first.dirPath || first.name);
+      }
+    }
+    return { added: addedCount, removed: 0, total: foundCount };
   }
 
   async function openLocalFolder() {
@@ -3959,34 +4127,78 @@
     }
   }
 
-  function importFolderFromFileList(fileList) {
-    const files = Array.from(fileList || []).filter(isAudioFile);
+  async function importFolderFromFileList(fileList) {
+    const allFiles = Array.from(fileList || []);
+    const files = allFiles.filter(isAudioFile);
     if (!files.length) {
       toast('No supported audio files found in that folder', 'danger');
       return;
     }
-    const items = files.map(file => ({
-      file,
-      relativePath: (file.webkitRelativePath || file.name).replace(/\\/g, '/')
-    }));
-    const result = importItemsGroupedByPath(items, { source: 'picker', rootName: 'Local Folder' });
 
-    toast(
-      `Found ${result.totalSongs} song${result.totalSongs === 1 ? '' : 's'} across ${result.folderCount} unique folder${result.folderCount === 1 ? '' : 's'}`,
-      'success'
-    );
+    const signal = { cancelled: false, done: false };
+    activeScanState = signal;
+    const touchedFolderIds = new Set();
+    let processed = 0;
+    let added = 0;
+    let lastRender = 0;
 
-    renderLibrary();
-    // Show the Local Files hub so the user immediately sees all unique folders grouped by path
-    if (result.folderCount > 1) {
-      navigate({ view: 'local' });
-    } else if (result.touchedFolders.length) {
-      const onlyFolder = result.touchedFolders[0];
-      navigate({ view: 'local', folderId: onlyFolder.id });
-      if (onlyFolder.trackIds.length) {
-        playContext(onlyFolder.trackIds, onlyFolder.trackIds[0], onlyFolder.dirPath || onlyFolder.name);
+    // Show the Local Files hub right away so songs stream in visibly
+    navigate({ view: 'local' });
+    updateScanBanner({
+      title: `Scanning ${files.length} audio file${files.length === 1 ? '' : 's'}…`,
+      stats: `0 / ${files.length} • 0 folders`,
+      path: 'Preparing folder groups…',
+      pct: 0,
+      done: false
+    });
+
+    const CHUNK = 20;
+    for (let i = 0; i < files.length; i += CHUNK) {
+      if (signal.cancelled) break;
+      const slice = files.slice(i, i + CHUNK);
+      slice.forEach(file => {
+        const rel = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
+        const res = addSingleScannedTrack(file, rel, { source: 'picker', rootName: 'Local Folder' });
+        touchedFolderIds.add(res.folder.id);
+        if (res.added) added++;
+        processed++;
+      });
+
+      const pct = (processed / files.length) * 100;
+      const lastFile = slice[slice.length - 1];
+      updateScanBanner({
+        stats: `${processed} / ${files.length} songs • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`,
+        path: (lastFile && (lastFile.webkitRelativePath || lastFile.name)) || '',
+        pct,
+        done: false
+      });
+
+      const now = performance.now();
+      if (i === 0 || now - lastRender > 220) {
+        lastRender = now;
+        renderLibrary();
+        if (currentRoute().view === 'local' || currentRoute().view === 'home') renderMainView();
       }
+      // Yield to browser so UI stays responsive and user can play songs mid-scan
+      await new Promise(resolve => setTimeout(resolve, 0));
     }
+
+    signal.done = true;
+    renderLibrary();
+    if (currentRoute().view === 'local' || currentRoute().view === 'home') renderMainView();
+
+    const summary = signal.cancelled
+      ? `Scan stopped — ${processed} song${processed === 1 ? '' : 's'} ready`
+      : `Found ${processed} song${processed === 1 ? '' : 's'} across ${touchedFolderIds.size} unique folder${touchedFolderIds.size === 1 ? '' : 's'}`;
+    updateScanBanner({
+      title: summary,
+      stats: `${processed} song${processed === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`,
+      path: `${added} new song${added === 1 ? '' : 's'} added.`,
+      pct: 100,
+      done: true
+    });
+    scanHideTimer = setTimeout(hideScanBanner, 5000);
+    toast(summary, 'success');
   }
 
   function upsertLooseLocalFiles(fileList) {
