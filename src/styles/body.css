@@ -124,11 +124,13 @@
 }
 .local-hero-card h2 {
   font-family: var(--font-display);
-  font-size: clamp(44px, 5.8vw, 78px);
+  font-size: clamp(38px, 4.4vw, 60px);
   font-weight: 800;
-  letter-spacing: -2.2px;
-  line-height: 0.98;
-  margin-bottom: 16px;
+  letter-spacing: -1.4px;
+  line-height: 1.06;
+  max-width: 14ch;
+  text-wrap: balance;
+  margin-bottom: 14px;
   color: var(--text-primary);
   font-style: normal;
 }
@@ -160,10 +162,11 @@
   display: block;
 }
 .local-hero-card p {
-  font-size: 15.5px;
+  font-size: 16px;
   color: var(--text-secondary);
-  max-width: 500px;
-  margin-bottom: 28px;
+  max-width: 56ch;
+  text-wrap: pretty;
+  margin-bottom: 24px;
   line-height: 1.55;
 }
 .local-hero-actions {
