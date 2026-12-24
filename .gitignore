@@ -1,6 +1,10 @@
 # Local user folder config (contains personal file paths)
 local-folders.json
 
+# Go backend binaries
+backend/server
+backend/server.exe
+
 # Node / Next.js / environment
 node_modules/
 .next/
@@ -15,3 +19,15 @@ tsconfig.tsbuildinfo
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Environment files
+.env
+.env.*
+.env~
+
+# Allow example environment files
+!.env.example
+
+# Backup files
+*~
+*.bak

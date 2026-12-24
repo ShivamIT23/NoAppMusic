@@ -1,0 +1,24 @@
+services:
+  go-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: noappmusic-go-backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      GO_BACKEND_HOST: "0.0.0.0"
+      GO_BACKEND_PORT: "8080"
+      NODE_ENV: "production"
+      ENABLE_LOCAL_DISK: "false"
+      # Set AUTH_SECRET in ../.env (required when NODE_ENV=production)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
