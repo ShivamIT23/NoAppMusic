@@ -30,6 +30,47 @@
     return 440 * Math.pow(2, (m - 69) / 12);
   }
 
+  // Tiny 1-second silent 8kHz mono PCM WAV used as an unmuted keep-alive element
+  // so mobile browsers (Android Chrome / iOS Safari) display the OS notification,
+  // lock-screen controls, and keep background playback active for Web Audio synth tracks.
+  function createSilentWavDataUri() {
+    const sampleRate = 8000;
+    const numSamples = sampleRate; // 1 second
+    const buffer = new ArrayBuffer(44 + numSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + numSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); // byte rate
+    view.setUint16(32, 2, true); // block align
+    view.setUint16(34, 16, true); // bits per sample
+    writeStr(36, 'data');
+    view.setUint32(40, numSamples * 2, true);
+    // Samples are all 0 (silence)
+    let binary = '';
+    const bytes = new Uint8Array(buffer);
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return 'data:audio/wav;base64,' + btoa(binary);
+  }
+
+  function configureMobileAudioEl(el) {
+    el.preload = 'auto';
+    el.playsInline = true;
+    try {
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+    } catch (e) {}
+    return el;
+  }
+
   class SpotifyAudioEngine {
     constructor() {
       this.ctx = null;
@@ -63,16 +104,22 @@
       this.crackleSource = null;
 
       // Local / online audio element (routed through Web Audio EQ & Analyser)
-      this.audioEl = new Audio();
+      this.audioEl = configureMobileAudioEl(new Audio());
       this.audioEl.crossOrigin = 'anonymous';
-      this.audioEl.preload = 'auto';
       this.localSourceNode = null;
 
       // CORS-free fallback element for external online streams whose CDN omits CORS headers
-      this.fallbackAudioEl = new Audio();
-      this.fallbackAudioEl.preload = 'auto';
+      this.fallbackAudioEl = configureMobileAudioEl(new Audio());
       this.usingFallback = false;
       this._currentMediaUrl = '';
+
+      // Silent looping keep-alive element so synth tracks trigger mobile OS notification & lock screen
+      this.keepAliveEl = configureMobileAudioEl(new Audio());
+      this.keepAliveEl.loop = true;
+      this.keepAliveEl.volume = 1;
+      this.keepAliveEl.muted = false;
+      this._keepAliveSrc = '';
+      this._bgTickTimer = null;
 
       // Visualizer fallback buffers
       this.freqData = new Uint8Array(128);
@@ -82,6 +129,7 @@
       this.onEnded = null;
       this.onTimeUpdate = null;
       this.onError = null;
+      this.onPlayStateChange = null;
       this.rafId = null;
 
       const bindMediaEvents = (el, isFallback) => {
@@ -93,6 +141,37 @@
         el.addEventListener('loadedmetadata', () => {
           if (this.mode === 'local' && this.usingFallback === isFallback && this.onTimeUpdate) {
             this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+          }
+        });
+        el.addEventListener('durationchange', () => {
+          if (this.mode === 'local' && this.usingFallback === isFallback && this.onTimeUpdate) {
+            this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+          }
+        });
+        el.addEventListener('timeupdate', () => {
+          if (this.mode === 'local' && this.usingFallback === isFallback && this.onTimeUpdate) {
+            this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+          }
+        });
+        el.addEventListener('seeked', () => {
+          if (this.mode === 'local' && this.usingFallback === isFallback && this.onTimeUpdate) {
+            this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+          }
+        });
+        el.addEventListener('play', () => {
+          if (this.mode === 'local' && this.usingFallback === isFallback && !this.isPlaying) {
+            this.isPlaying = true;
+            this.ensureContext();
+            this.startProgressLoop();
+            if (this.onPlayStateChange) this.onPlayStateChange(true);
+          }
+        });
+        el.addEventListener('pause', () => {
+          // Ignore pause triggered by track switching/ended
+          if (this.mode === 'local' && this.usingFallback === isFallback && this.isPlaying && !el.ended) {
+            this.isPlaying = false;
+            this.stopProgressLoop();
+            if (this.onPlayStateChange) this.onPlayStateChange(false);
           }
         });
         el.addEventListener('error', () => {
@@ -107,6 +186,52 @@
       };
       bindMediaEvents(this.audioEl, false);
       bindMediaEvents(this.fallbackAudioEl, true);
+
+      // Sync OS/hardware play/pause on the silent keep-alive element when in synth mode
+      this.keepAliveEl.addEventListener('play', () => {
+        if (this.mode === 'synth' && !this.isPlaying && this.track) {
+          this.play();
+          if (this.onPlayStateChange) this.onPlayStateChange(true);
+        }
+      });
+      this.keepAliveEl.addEventListener('pause', () => {
+        if (this.mode === 'synth' && this.isPlaying) {
+          this.pause();
+          if (this.onPlayStateChange) this.onPlayStateChange(false);
+        }
+      });
+    }
+
+    _ensureKeepAliveSrc() {
+      if (!this._keepAliveSrc) {
+        try {
+          this._keepAliveSrc = createSilentWavDataUri();
+          this.keepAliveEl.src = this._keepAliveSrc;
+        } catch (e) {}
+      }
+    }
+
+    _startKeepAlive() {
+      this._ensureKeepAliveSrc();
+      if (!this._keepAliveSrc) return;
+      this.keepAliveEl.volume = 1;
+      this.keepAliveEl.muted = false;
+      this.keepAliveEl.play().catch(() => {});
+    }
+
+    _stopKeepAlive() {
+      try {
+        this.keepAliveEl.pause();
+      } catch (e) {}
+    }
+
+    resumeIfInterrupted() {
+      if (this.isPlaying && this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (this.isPlaying && this.mode === 'synth' && this.keepAliveEl.paused) {
+        this._startKeepAlive();
+      }
     }
 
     _activeEl() {
@@ -320,6 +445,7 @@
       if (mediaUrl) {
         this.mode = 'local';
         this.sourceKind = track.provider ? 'online' : 'local';
+        this._stopKeepAlive();
         this.audioEl.src = mediaUrl;
         this.audioEl.currentTime = 0;
         this.audioEl.playbackRate = this.playbackRate;
@@ -329,6 +455,7 @@
         this.sourceKind = 'synth';
         this.audioEl.pause();
         if (autoplay) this.play();
+        else this._stopKeepAlive();
       }
     }
 
@@ -338,8 +465,9 @@
       this.isPlaying = true;
 
       if (this.mode === 'local') {
+        this._stopKeepAlive();
         const el = this._activeEl();
-        el.volume = this.muted ? 0 : this.volume;
+        el.volume = this.localSourceNode && !this.usingFallback ? 1 : (this.muted ? 0 : Math.min(1, this.volume * this.volumeBoost));
         el.playbackRate = this.playbackRate;
         el.play().catch(err => {
           if (!this.usingFallback && this.sourceKind === 'online' && err && err.name === 'NotSupportedError') {
@@ -351,6 +479,7 @@
         });
       } else {
         this.lastTickWall = performance.now();
+        this._startKeepAlive();
         if (this.ctx) {
           this.nextStepTime = this.ctx.currentTime + 0.04;
           const bpm = (this.track.synth && this.track.synth.bpm) || 100;
@@ -363,17 +492,20 @@
         }
       }
       this.startProgressLoop();
+      if (this.onPlayStateChange) this.onPlayStateChange(true);
     }
 
     pause() {
       this.isPlaying = false;
       this.stopScheduler();
       this.stopCrackle();
+      this._stopKeepAlive();
       if (this.mode === 'local') {
         this.audioEl.pause();
         this.fallbackAudioEl.pause();
       }
       this.stopProgressLoop();
+      if (this.onPlayStateChange) this.onPlayStateChange(false);
     }
 
     seek(seconds) {
@@ -411,34 +543,50 @@
       return this.track.duration || 180;
     }
 
+    _advanceSynthClock() {
+      if (!this.isPlaying || this.mode !== 'synth') return false;
+      const now = performance.now();
+      const dt = (now - this.lastTickWall) / 1000;
+      this.lastTickWall = now;
+      this.synthPosition += Math.max(0, dt) * this.playbackRate;
+      if (this.synthPosition >= this.getDuration()) {
+        this.synthPosition = this.getDuration();
+        this.pause();
+        if (this.onEnded) this.onEnded();
+        return true;
+      }
+      return false;
+    }
+
     startProgressLoop() {
       this.stopProgressLoop();
       const tick = () => {
         if (!this.isPlaying) return;
-        if (this.mode === 'synth') {
-          const now = performance.now();
-          const dt = (now - this.lastTickWall) / 1000;
-          this.lastTickWall = now;
-          this.synthPosition += dt * this.playbackRate;
-          if (this.synthPosition >= this.getDuration()) {
-            this.synthPosition = this.getDuration();
-            this.pause();
-            if (this.onEnded) this.onEnded();
-            return;
-          }
-        }
+        if (this._advanceSynthClock()) return;
         if (this.onTimeUpdate) {
           this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
         }
         this.rafId = requestAnimationFrame(tick);
       };
       this.rafId = requestAnimationFrame(tick);
+      // Background timer fallback: requestAnimationFrame stops when tab is hidden or phone screen is locked
+      this._bgTickTimer = setInterval(() => {
+        if (!this.isPlaying || !document.hidden) return;
+        if (this._advanceSynthClock()) return;
+        if (this.onTimeUpdate) {
+          this.onTimeUpdate(this.getCurrentTime(), this.getDuration());
+        }
+      }, 500);
     }
 
     stopProgressLoop() {
       if (this.rafId) {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
+      }
+      if (this._bgTickTimer) {
+        clearInterval(this._bgTickTimer);
+        this._bgTickTimer = null;
       }
     }
 

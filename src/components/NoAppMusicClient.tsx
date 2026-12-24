@@ -86,7 +86,7 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
       <input
         type="file"
         id="localFileInput"
-        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.flac,.aac,.webm,.wma"
+        accept="audio/*,.mp3,.wav,.ogg,.opus,.m4a,.m4b,.flac,.aac,.webm,.wma,.amr,.3gp"
         multiple
         hidden
       />

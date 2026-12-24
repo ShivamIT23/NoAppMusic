@@ -764,6 +764,15 @@
 
   // Audio Engine Callbacks
   audio.onEnded = () => nextTrack(true);
+  audio.onPlayStateChange = () => {
+    updatePlayerUI();
+    highlightCurrentTrackRows();
+    const t = getTrack(runtime.currentTrackId);
+    if (t) {
+      syncMediaSession(t);
+      updateMediaPositionState(audio.getCurrentTime(), audio.getDuration());
+    }
+  };
   audio.onError = track => {
     const title = track ? track.title : 'Audio file';
     toast(`Could not play "${title}" (format may not be supported by your browser)`, 'danger');
@@ -786,9 +795,11 @@
     const s = String(coverUrl);
     // Android/iOS notifications often ignore inline SVG data URLs
     if (s.startsWith('data:image/svg+xml')) return fallback;
+    if (s.startsWith('blob:')) return fallback;
     try {
       const abs = new URL(s, location.origin).href;
-      const mime = /\.png(\?|$)/i.test(abs) ? 'image/png' : (/\.webp(\?|$)/i.test(abs) ? 'image/webp' : 'image/jpeg');
+      const mime = /\.png(\?|$)/i.test(abs) || s.startsWith('data:image/png') ? 'image/png'
+        : (/\.webp(\?|$)/i.test(abs) || s.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg');
       return [
         { src: abs, sizes: '512x512', type: mime },
         ...fallback
@@ -871,12 +882,15 @@
         artwork: resolveMediaArtwork(track.cover)
       });
     } catch (e) {}
+    updateMediaPositionState(audio.getCurrentTime(), audio.getDuration());
   }
 
   audio.onTimeUpdate = (cur, dur) => {
-    updateProgressUI(cur, dur);
-    syncLyricsHighlight(cur);
     const now = performance.now();
+    if (!document.hidden) {
+      updateProgressUI(cur, dur);
+      syncLyricsHighlight(cur);
+    }
     if (audio.isPlaying && now - lastMediaPosTick >= 1000) {
       lastMediaPosTick = now;
       updateMediaPositionState(cur, dur);
@@ -1841,11 +1855,12 @@
         <h3>Play Music Straight From Your Computer</h3>
         <p>Pick any folder (like Music or Downloads) to automatically detect songs across subfolders, or drag &amp; drop folders anywhere onto this window.</p>
         <div class="local-dropzone-actions">
-          <button class="btn-primary" id="localDropzoneFolderBtn">Open Music Folder</button>
+          <button class="btn-primary" id="localAutoScanBtn">Scan Phone Music</button>
+          <button class="btn-secondary" id="localDropzoneFolderBtn">Open Music Folder</button>
           <button class="btn-secondary" id="localDropzoneFilesBtn">Add Individual Files</button>
         </div>
         <div class="local-support-note">
-          Supports MP3, WAV, OGG, M4A, FLAC, AAC &amp; OPUS • ${typeof window.showDirectoryPicker === 'function' ? 'Live folder sync & rescanning supported in this browser' : 'Uses browser folder picker fallback'}
+          Supports MP3, WAV, OGG, M4A, FLAC, AAC, OPUS &amp; AMR • ${typeof window.showDirectoryPicker === 'function' ? 'Live folder sync & auto-rescan supported in this browser' : 'Tap Scan Phone Music to find all audio files'}
         </div>
       </div>
     ` : '';
@@ -1889,6 +1904,7 @@
           : `<button class="hero-play-btn" ${activeFolder ? `data-play-folder="${esc(activeFolder.id)}"` : `data-quick-play-type="local" data-quick-play-id="local"`} title="Play all">${ICONS.playLg}</button>`
         }
         <button class="btn-primary" id="localOpenFolderBtn">${runtime.serverMode ? '+ Choose Folder' : '+ Open Folder'}</button>
+        <button class="outline-pill-btn" id="localAutoScanBtn">Scan Phone Music</button>
         ${runtime.serverMode ? `<button class="outline-pill-btn" id="localBrowsePathBtn" title="Browse drives or paste a folder path">Browse Path…</button>` : ''}
         <button class="outline-pill-btn" id="localViewUploadBtn">+ Add Audio Files</button>
         ${visibleIds.length > 0
@@ -3316,7 +3332,7 @@
   // =========================================================================
   // Local Audio Files & Computer Folder Detection (Live API + Fallbacks)
   // =========================================================================
-  const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|flac|aac|opus|webm|wma)$/i;
+  const AUDIO_EXT_RE = /\.(mp3|wav|ogg|m4a|m4b|flac|aac|opus|webm|wma|amr|3gp|mpga|oga|aiff)$/i;
   const FOLDER_DB_NAME = 'spotify_clone_local_folders_v1';
   const FOLDER_STORE_NAME = 'handles';
 
@@ -4604,9 +4620,76 @@
     });
   }
 
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
+  }
+
+  function openMobileAutoScanModal() {
+    const canDirPicker = typeof window.showDirectoryPicker === 'function';
+    const autoRescan = state.autoScanMobileFolders !== false;
+    const savedCount = localFolders.length;
+    const songCount = localTracks.length;
+    const mobile = isMobileDevice();
+
+    openModal(
+      mobile ? 'Auto-Scan Phone Music' : 'Auto-Scan Device Music',
+      `
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <p style="font-size:13px;line-height:1.5;color:var(--text-sub);margin:0">
+            Find all songs on your ${mobile ? 'phone' : 'device'} in one tap. For privacy, browsers ask for a one-time folder or file permission — selecting <strong>Music</strong> or <strong>Downloads</strong> scans every nested subfolder automatically and skips duplicates.
+          </p>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <button type="button" class="btn-primary" id="autoScanFolderActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
+              ${canDirPicker ? 'Scan Folder &amp; Remember (Auto-Rescan)' : 'Scan Music Folder (All Subfolders)'}
+            </button>
+            <button type="button" class="btn-secondary" id="autoScanFilesActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
+              Find All Audio Files (Multi-Select)
+            </button>
+          </div>
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.05);cursor:pointer;font-size:13px">
+            <span>Auto-rescan saved folders on app launch</span>
+            <input type="checkbox" id="autoRescanToggleInput" ${autoRescan ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--accent)">
+          </label>
+          <div style="font-size:12px;color:var(--text-sub);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span>Indexed: <strong>${songCount}</strong> song${songCount === 1 ? '' : 's'} across <strong>${savedCount}</strong> folder${savedCount === 1 ? '' : 's'}</span>
+            <span>Never uploaded</span>
+          </div>
+        </div>
+      `,
+      `<button type="button" class="btn-secondary" id="modalCloseOnlyBtn">Close</button>`
+    );
+
+    const toggle = $('autoRescanToggleInput');
+    if (toggle) {
+      toggle.addEventListener('change', () => {
+        state.autoScanMobileFolders = !!toggle.checked;
+        saveState();
+        toast(toggle.checked ? 'Auto-rescan on launch enabled' : 'Auto-rescan on launch paused');
+      });
+    }
+    const folderBtn = $('autoScanFolderActionBtn');
+    if (folderBtn) {
+      folderBtn.addEventListener('click', () => {
+        closeModal();
+        openLocalFolder();
+      });
+    }
+    const filesBtn = $('autoScanFilesActionBtn');
+    if (filesBtn) {
+      filesBtn.addEventListener('click', () => {
+        closeModal();
+        $('localFileInput').click();
+      });
+    }
+    const closeBtn = $('modalCloseOnlyBtn');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  }
+
   async function restoreSavedFolders() {
     const saved = await FolderHandleStore.getAll();
     if (!saved.length) return;
+    let totalAutoFound = 0;
+    const autoScanEnabled = state.autoScanMobileFolders !== false;
     for (const rec of saved) {
       if (!rec || !rec.handle) continue;
       if (localFolders.some(f => f.id === rec.id)) continue;
@@ -4622,16 +4705,21 @@
         lastScanned: 0
       };
       localFolders.push(folder);
+      if (!autoScanEnabled) continue;
       try {
         if (typeof rec.handle.queryPermission === 'function') {
           const perm = await rec.handle.queryPermission({ mode: 'read' });
           if (perm === 'granted') {
-            await scanFolderHandle(folder, { silent: true });
+            const stats = await scanFolderHandle(folder, { silent: true });
+            if (stats && stats.added > 0) totalAutoFound += stats.added;
           }
         }
       } catch (e) {
         folder.needsPermission = true;
       }
+    }
+    if (totalAutoFound > 0) {
+      toast(`Auto-scanned ${totalAutoFound} song${totalAutoFound === 1 ? '' : 's'} from saved folders`, 'success');
     }
     renderLibrary();
     if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
@@ -5345,6 +5433,10 @@
       $('localFileInput').click();
       return;
     }
+    if (e.target.closest('#localAutoScanBtn')) {
+      openMobileAutoScanModal();
+      return;
+    }
     if (e.target.closest('#localOpenFolderBtn') || e.target.closest('#localDropzoneFolderBtn')) {
       openLocalFolder();
       return;
@@ -6000,6 +6092,27 @@
     else if (e.key === '?') openShortcutsModal();
     else if (e.key === '/') { e.preventDefault(); globalSearchInput.focus(); }
   });
+
+  // Keep background & lock-screen playback resilient across app switches and wakeups
+  function handleAppVisibilityOrFocus() {
+    if (typeof audio.resumeIfInterrupted === 'function') {
+      audio.resumeIfInterrupted();
+    }
+    const t = getTrack(runtime.currentTrackId);
+    if (t) {
+      syncMediaSession(t);
+      if (audio.isPlaying) {
+        updateMediaPositionState(audio.getCurrentTime(), audio.getDuration());
+      }
+    }
+    if (!document.hidden && audio.track) {
+      updateProgressUI(audio.getCurrentTime(), audio.getDuration());
+      updatePlayerUI();
+    }
+  }
+  document.addEventListener('visibilitychange', handleAppVisibilityOrFocus);
+  window.addEventListener('pageshow', handleAppVisibilityOrFocus);
+  window.addEventListener('focus', handleAppVisibilityOrFocus);
 
   // Online / Offline listeners
   window.addEventListener('online', () => {
