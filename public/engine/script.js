@@ -1375,9 +1375,34 @@
     const heroPrimaryText = heroCfg.primaryButtonText ? esc(heroCfg.primaryButtonText) : 'Scan &amp; Play My Music';
     const heroSecondaryText = heroCfg.secondaryButtonText ? esc(heroCfg.secondaryButtonText) : 'Open Folder';
     const heroImageUrl = heroCfg.heroImageUrl ? esc(heroCfg.heroImageUrl) : '/image/hero.png';
-    const heroPriceNote = heroCfg.priceNote
-      ? esc(heroCfg.priceNote)
-      : 'Free forever locally · Cloud backup from <a href="/pricing">$4.99/mo</a>';
+    let heroPriceNote = 'Free forever locally · Cloud backup from <a href="/pricing">$4.99/mo</a>';
+    if (heroCfg.priceNote) {
+      const rawNote = String(heroCfg.priceNote);
+      const rawHighlight = typeof heroCfg.priceHighlight === 'string' ? heroCfg.priceHighlight.trim() : '';
+      if (rawHighlight) {
+        const idx = rawNote.indexOf(rawHighlight);
+        if (idx >= 0) {
+          heroPriceNote =
+            esc(rawNote.slice(0, idx)) +
+            `<a href="/pricing">${esc(rawHighlight)}</a>` +
+            esc(rawNote.slice(idx + rawHighlight.length));
+        } else {
+          heroPriceNote = `${esc(rawNote)} <a href="/pricing">${esc(rawHighlight)}</a>`;
+        }
+      } else {
+        const priceMatch = rawNote.match(/([$₹€£]\s?\d+(?:\.\d{1,2})?(?:\s*\/\s*\w+)?)/);
+        if (priceMatch && priceMatch.index !== undefined) {
+          const matched = priceMatch[0];
+          const idx = priceMatch.index;
+          heroPriceNote =
+            esc(rawNote.slice(0, idx)) +
+            `<a href="/pricing">${esc(matched)}</a>` +
+            esc(rawNote.slice(idx + matched.length));
+        } else {
+          heroPriceNote = esc(rawNote);
+        }
+      }
+    }
 
     const heroHtml = `
       <section class="local-hero-card">
