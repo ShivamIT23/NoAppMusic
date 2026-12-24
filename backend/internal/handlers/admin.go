@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -9,47 +12,330 @@ import (
 	"strings"
 	"time"
 
+	"noappmusic/backend/internal/auth"
 	"noappmusic/backend/internal/d1"
 )
 
-const maxSiteContentBytes = 512 * 1024
+const (
+	maxSiteContentBytes    = 512 * 1024
+	adminSessionCookieName = "noappmusic_admin_session"
+	adminSessionTTLMs      = int64(7 * 24 * 60 * 60 * 1000)
+)
 
 var (
 	siteContentIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 	planIDRe        = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 )
 
-// requireAdmin authorizes via either:
+type adminActor struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
+	Via   string `json:"via"`
+}
+
+func readAdminToken(r *http.Request) string {
+	if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		return strings.TrimSpace(authz[7:])
+	}
+	if t := strings.TrimSpace(r.Header.Get("X-Admin-Token")); t != "" {
+		return t
+	}
+	if c, err := r.Cookie(adminSessionCookieName); err == nil && c.Value != "" {
+		return c.Value
+	}
+	return ""
+}
+
+func (s *Server) setAdminCookie(w http.ResponseWriter, r *http.Request, token string, maxAgeSec int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminSessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.cfg.CookieSecure,
+		SameSite: http.SameSiteNoneMode,
+		MaxAge:   maxAgeSec,
+	})
+}
+
+func (s *Server) createAdminSession(ctx context.Context, adminID string) (string, int64, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", 0, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	tokenHash := s.auth.HashSessionToken(token)
+	now := time.Now().UnixMilli()
+	expiresAt := now + adminSessionTTLMs
+	err := s.db.Exec(
+		ctx,
+		`INSERT INTO admin_sessions (id, admin_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+		auth.GenerateID("ases"), adminID, tokenHash, expiresAt, now,
+	)
+	return token, expiresAt, err
+}
+
+func (s *Server) getAdminBySessionToken(ctx context.Context, token string) *adminActor {
+	if !s.db.Configured() || token == "" {
+		return nil
+	}
+	if err := s.db.EnsureSchema(ctx); err != nil {
+		return nil
+	}
+	tokenHash := s.auth.HashSessionToken(token)
+	row, err := s.db.First(
+		ctx,
+		`SELECT a.id, a.name, a.email, a.role, a.is_active, s.expires_at
+		 FROM admin_sessions s
+		 JOIN admins a ON a.id = s.admin_id
+		 WHERE s.token_hash = ? LIMIT 1`,
+		tokenHash,
+	)
+	if err != nil || row == nil {
+		return nil
+	}
+	if d1.AsInt64(row, "is_active") == 0 || d1.AsInt64(row, "expires_at") < time.Now().UnixMilli() {
+		_ = s.db.Exec(ctx, `DELETE FROM admin_sessions WHERE token_hash = ?`, tokenHash)
+		return nil
+	}
+	return &adminActor{
+		ID:    d1.AsString(row, "id"),
+		Name:  d1.AsString(row, "name"),
+		Email: d1.AsString(row, "email"),
+		Role:  d1.AsString(row, "role"),
+		Via:   "admin_session",
+	}
+}
+
+// requireAdmin authorizes via:
 // 1. Authorization: Bearer <ADMIN_API_TOKEN> or X-Admin-Token: <ADMIN_API_TOKEN>
-// 2. An authenticated session user with role == "admin"
-func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
-	if s.cfg.AdminAPIToken != "" {
-		token := ""
-		if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authz), "bearer ") {
-			token = strings.TrimSpace(authz[7:])
-		}
-		if token == "" {
-			token = strings.TrimSpace(r.Header.Get("X-Admin-Token"))
-		}
-		if token != "" {
-			if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AdminAPIToken)) == 1 {
-				return true
+// 2. Active admin_sessions token (Bearer header, X-Admin-Token, or cookie)
+// 3. Authenticated user session with role == "admin"
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) *adminActor {
+	token := readAdminToken(r)
+	hasAuthHeader := r.Header.Get("Authorization") != "" || r.Header.Get("X-Admin-Token") != ""
+
+	if token != "" && s.cfg.AdminAPIToken != "" {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AdminAPIToken)) == 1 {
+			return &adminActor{
+				ID:    "api_token",
+				Name:  "API Token",
+				Email: "api-token@admin",
+				Role:  "superadmin",
+				Via:   "api_token",
 			}
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid admin token"})
-			return false
 		}
+	}
+
+	if token != "" {
+		if actor := s.getAdminBySessionToken(r.Context(), token); actor != nil {
+			return actor
+		}
+	}
+
+	if hasAuthHeader {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid or expired admin credentials"})
+		return nil
 	}
 
 	if user := s.auth.GetSessionUser(r.Context(), r); user != nil {
 		if user.Role == "admin" {
-			return true
+			return &adminActor{
+				ID:    user.ID,
+				Name:  user.Name,
+				Email: user.Email,
+				Role:  "admin",
+				Via:   "user_session",
+			}
 		}
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "Admin access required"})
-		return false
+		return nil
 	}
 
 	writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Admin authentication required"})
-	return false
+	return nil
+}
+
+func (s *Server) recordAdminAudit(ctx context.Context, actor *adminActor, action, target string, details any) {
+	if !s.db.Configured() {
+		return
+	}
+	detailsBytes, _ := json.Marshal(details)
+	adminID := ""
+	adminEmail := "system"
+	if actor != nil {
+		adminID = actor.ID
+		adminEmail = actor.Email
+	}
+	_ = s.db.Exec(
+		ctx,
+		`INSERT INTO admin_audit_logs (id, admin_id, admin_email, action, target, details_json, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		auth.GenerateID("aud"), adminID, adminEmail, action, target, string(detailsBytes), time.Now().UnixMilli(),
+	)
+}
+
+// Public: GET /api/admin/auth/status
+func (s *Server) handleAdminAuthStatus(w http.ResponseWriter, r *http.Request) {
+	adminCount := int64(0)
+	if s.db.Configured() {
+		if err := s.db.EnsureSchema(r.Context()); err == nil {
+			if row, err := s.db.First(r.Context(), `SELECT COUNT(*) AS cnt FROM admins`); err == nil && row != nil {
+				adminCount = d1.AsInt64(row, "cnt")
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":           true,
+		"d1":           s.db.Configured(),
+		"needsSetup":   s.db.Configured() && adminCount == 0,
+		"adminCount":   adminCount,
+		"hasTokenAuth": s.cfg.AdminAPIToken != "",
+	})
+}
+
+// POST /api/admin/auth/setup — creates the first admin account when admins table is empty.
+// If ADMIN_API_TOKEN is configured, requires matching Bearer / X-Admin-Token.
+func (s *Server) handleAdminAuthSetup(w http.ResponseWriter, r *http.Request) {
+	if !s.db.Configured() {
+		d1NotConfigured(w)
+		return
+	}
+	if s.cfg.AdminAPIToken != "" {
+		token := readAdminToken(r)
+		if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.AdminAPIToken)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Valid ADMIN_API_TOKEN required for initial admin setup"})
+			return
+		}
+	}
+	var body struct {
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON request body"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if name == "" {
+		name = "Admin"
+	}
+	if !emailRe.MatchString(email) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Please enter a valid email address"})
+		return
+	}
+	if len(body.Password) < 8 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Password must be at least 8 characters"})
+		return
+	}
+	ctx := r.Context()
+	if err := s.db.EnsureSchema(ctx); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if row, err := s.db.First(ctx, `SELECT COUNT(*) AS cnt FROM admins`); err == nil && row != nil && d1.AsInt64(row, "cnt") > 0 {
+		writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "Admin account already exists. Please sign in."})
+		return
+	}
+	adminID := auth.GenerateID("adm")
+	hash, salt := auth.HashPassword(body.Password)
+	now := time.Now().UnixMilli()
+	if err := s.db.Exec(
+		ctx,
+		`INSERT INTO admins (id, name, email, password_hash, password_salt, role, is_active, last_login_at, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 'superadmin', 1, ?, ?, ?)`,
+		adminID, name, email, hash, salt, now, now, now,
+	); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	token, _, err := s.createAdminSession(ctx, adminID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	actor := &adminActor{ID: adminID, Name: name, Email: email, Role: "superadmin", Via: "admin_session"}
+	s.recordAdminAudit(ctx, actor, "admin.setup", adminID, map[string]any{"email": email})
+	s.setAdminCookie(w, r, token, int(adminSessionTTLMs/1000))
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "token": token, "admin": actor})
+}
+
+// POST /api/admin/auth/login
+func (s *Server) handleAdminAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.db.Configured() {
+		d1NotConfigured(w)
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Invalid JSON request body"})
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if email == "" || body.Password == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "Email and password are required"})
+		return
+	}
+	ctx := r.Context()
+	if err := s.db.EnsureSchema(ctx); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	row, err := s.db.First(
+		ctx,
+		`SELECT id, name, email, role, is_active, password_hash, password_salt FROM admins WHERE email = ? LIMIT 1`,
+		email,
+	)
+	if err != nil || row == nil || d1.AsInt64(row, "is_active") == 0 ||
+		!auth.VerifyPassword(body.Password, d1.AsString(row, "password_salt"), d1.AsString(row, "password_hash")) {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "Invalid admin email or password"})
+		return
+	}
+	adminID := d1.AsString(row, "id")
+	token, _, err := s.createAdminSession(ctx, adminID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	now := time.Now().UnixMilli()
+	_ = s.db.Exec(ctx, `UPDATE admins SET last_login_at = ?, updated_at = ? WHERE id = ?`, now, now, adminID)
+	actor := &adminActor{
+		ID:    adminID,
+		Name:  d1.AsString(row, "name"),
+		Email: d1.AsString(row, "email"),
+		Role:  d1.AsString(row, "role"),
+		Via:   "admin_session",
+	}
+	s.recordAdminAudit(ctx, actor, "admin.login", adminID, map[string]any{"email": actor.Email})
+	s.setAdminCookie(w, r, token, int(adminSessionTTLMs/1000))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token": token, "admin": actor})
+}
+
+// POST /api/admin/auth/logout
+func (s *Server) handleAdminAuthLogout(w http.ResponseWriter, r *http.Request) {
+	token := readAdminToken(r)
+	if s.db.Configured() && token != "" {
+		_ = s.db.EnsureSchema(r.Context())
+		_ = s.db.Exec(r.Context(), `DELETE FROM admin_sessions WHERE token_hash = ?`, s.auth.HashSessionToken(token))
+	}
+	s.setAdminCookie(w, r, "", -1)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// GET /api/admin/auth/me
+func (s *Server) handleAdminAuthMe(w http.ResponseWriter, r *http.Request) {
+	actor := s.requireAdmin(w, r)
+	if actor == nil {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "admin": actor})
 }
 
 // Public: GET /api/site-content/{id}
@@ -91,7 +377,7 @@ func (s *Server) handleGetSiteContent(w http.ResponseWriter, r *http.Request) {
 
 // Admin: GET /api/admin/overview
 func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	if s.requireAdmin(w, r) == nil {
 		return
 	}
 	if !s.db.Configured() {
@@ -114,18 +400,65 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"ok": true,
 		"counts": map[string]int64{
 			"users":               count(`SELECT COUNT(*) AS cnt FROM users`),
+			"admins":              count(`SELECT COUNT(*) AS cnt FROM admins`),
 			"playlists":           count(`SELECT COUNT(*) AS cnt FROM playlists`),
 			"cloudTracks":         count(`SELECT COUNT(*) AS cnt FROM cloud_tracks`),
 			"activeSubscriptions": count(`SELECT COUNT(*) AS cnt FROM user_subscriptions WHERE status = 'active'`),
 			"pricingPlans":        count(`SELECT COUNT(*) AS cnt FROM pricing_plans`),
 			"siteContentEntries":  count(`SELECT COUNT(*) AS cnt FROM site_content`),
+			"auditLogs":           count(`SELECT COUNT(*) AS cnt FROM admin_audit_logs`),
 		},
 	})
 }
 
+// Admin: GET /api/admin/audit-logs
+func (s *Server) handleAdminListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if !s.db.Configured() {
+		d1NotConfigured(w)
+		return
+	}
+	limit := 50
+	if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l > 0 && l <= 200 {
+		limit = l
+	}
+	ctx := r.Context()
+	if err := s.db.EnsureSchema(ctx); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	rows, err := s.db.Query(
+		ctx,
+		`SELECT id, admin_id, admin_email, action, target, details_json, created_at
+		 FROM admin_audit_logs ORDER BY created_at DESC LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	logs := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		var details any
+		_ = json.Unmarshal([]byte(d1.AsString(row, "details_json")), &details)
+		logs = append(logs, map[string]any{
+			"id":         d1.AsString(row, "id"),
+			"adminId":    d1.AsString(row, "admin_id"),
+			"adminEmail": d1.AsString(row, "admin_email"),
+			"action":     d1.AsString(row, "action"),
+			"target":     d1.AsString(row, "target"),
+			"details":    details,
+			"createdAt":  d1.AsInt64(row, "created_at"),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "logs": logs})
+}
+
 // Admin: GET /api/admin/site-content
 func (s *Server) handleAdminListSiteContent(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	if s.requireAdmin(w, r) == nil {
 		return
 	}
 	if !s.db.Configured() {
@@ -159,7 +492,8 @@ func (s *Server) handleAdminListSiteContent(w http.ResponseWriter, r *http.Reque
 
 // Admin: PUT /api/admin/site-content/{id}
 func (s *Server) handleAdminUpsertSiteContent(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	actor := s.requireAdmin(w, r)
+	if actor == nil {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -196,6 +530,7 @@ func (s *Server) handleAdminUpsertSiteContent(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.recordAdminAudit(ctx, actor, "site_content.upsert", id, map[string]any{"bytes": len(trimmed)})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"id":        id,
@@ -206,7 +541,8 @@ func (s *Server) handleAdminUpsertSiteContent(w http.ResponseWriter, r *http.Req
 
 // Admin: DELETE /api/admin/site-content/{id}
 func (s *Server) handleAdminDeleteSiteContent(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	actor := s.requireAdmin(w, r)
+	if actor == nil {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -227,12 +563,13 @@ func (s *Server) handleAdminDeleteSiteContent(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.recordAdminAudit(ctx, actor, "site_content.delete", id, map[string]any{})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 // Admin: GET /api/admin/pricing
 func (s *Server) handleAdminListPricing(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	if s.requireAdmin(w, r) == nil {
 		return
 	}
 	if !s.db.Configured() {
@@ -277,7 +614,8 @@ func (s *Server) handleAdminListPricing(w http.ResponseWriter, r *http.Request) 
 
 // Admin: PUT /api/admin/pricing/{id}
 func (s *Server) handleAdminUpsertPricing(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	actor := s.requireAdmin(w, r)
+	if actor == nil {
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -374,6 +712,7 @@ func (s *Server) handleAdminUpsertPricing(w http.ResponseWriter, r *http.Request
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
+		s.recordAdminAudit(ctx, actor, "pricing.create", id, map[string]any{"name": name, "priceMonthlyCents": price})
 		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "id": id, "created": true})
 		return
 	}
@@ -444,12 +783,13 @@ func (s *Server) handleAdminUpsertPricing(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.recordAdminAudit(ctx, actor, "pricing.update", id, map[string]any{"name": name, "priceMonthlyCents": price, "active": active != 0})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "updated": true})
 }
 
 // Admin: GET /api/admin/users
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	if s.requireAdmin(w, r) == nil {
 		return
 	}
 	if !s.db.Configured() {
@@ -494,7 +834,8 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 
 // Admin: PATCH /api/admin/users/{id}/role
 func (s *Server) handleAdminUpdateUserRole(w http.ResponseWriter, r *http.Request) {
-	if !s.requireAdmin(w, r) {
+	actor := s.requireAdmin(w, r)
+	if actor == nil {
 		return
 	}
 	userID := strings.TrimSpace(r.PathValue("id"))
@@ -537,5 +878,6 @@ func (s *Server) handleAdminUpdateUserRole(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.recordAdminAudit(ctx, actor, "user.role_update", userID, map[string]any{"role": role})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": userID, "role": role, "updatedAt": now})
 }

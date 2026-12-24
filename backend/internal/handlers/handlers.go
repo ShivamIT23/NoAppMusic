@@ -85,8 +85,16 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pricing", s.handlePricing)
 	mux.HandleFunc("GET /api/site-content/{id}", s.handleGetSiteContent)
 
-	// Admin (requires ADMIN_API_TOKEN or session user with role='admin')
+	// Admin auth (dedicated admins table)
+	mux.HandleFunc("GET /api/admin/auth/status", s.handleAdminAuthStatus)
+	mux.HandleFunc("POST /api/admin/auth/setup", s.handleAdminAuthSetup)
+	mux.HandleFunc("POST /api/admin/auth/login", s.handleAdminAuthLogin)
+	mux.HandleFunc("POST /api/admin/auth/logout", s.handleAdminAuthLogout)
+	mux.HandleFunc("GET /api/admin/auth/me", s.handleAdminAuthMe)
+
+	// Admin (requires ADMIN_API_TOKEN, admin_sessions token, or session user with role='admin')
 	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("GET /api/admin/audit-logs", s.handleAdminListAuditLogs)
 	mux.HandleFunc("GET /api/admin/site-content", s.handleAdminListSiteContent)
 	mux.HandleFunc("PUT /api/admin/site-content/{id}", s.handleAdminUpsertSiteContent)
 	mux.HandleFunc("DELETE /api/admin/site-content/{id}", s.handleAdminDeleteSiteContent)

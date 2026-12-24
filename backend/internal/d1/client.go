@@ -198,6 +198,39 @@ var schemaStatements = []string{
 		content_json TEXT NOT NULL,
 		updated_at INTEGER NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS admins (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL UNIQUE,
+		password_hash TEXT NOT NULL,
+		password_salt TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'superadmin',
+		is_active INTEGER NOT NULL DEFAULT 1,
+		last_login_at INTEGER,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_admins_email ON admins(email)`,
+	`CREATE TABLE IF NOT EXISTS admin_sessions (
+		id TEXT PRIMARY KEY,
+		admin_id TEXT NOT NULL,
+		token_hash TEXT NOT NULL UNIQUE,
+		expires_at INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_admin_sessions_admin ON admin_sessions(admin_id)`,
+	`CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at)`,
+	`CREATE TABLE IF NOT EXISTS admin_audit_logs (
+		id TEXT PRIMARY KEY,
+		admin_id TEXT,
+		admin_email TEXT NOT NULL DEFAULT 'system',
+		action TEXT NOT NULL,
+		target TEXT NOT NULL DEFAULT '',
+		details_json TEXT NOT NULL DEFAULT '{}',
+		created_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC)`,
 }
 
 type Client struct {

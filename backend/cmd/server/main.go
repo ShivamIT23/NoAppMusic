@@ -157,7 +157,7 @@ func (l *ipRateLimiter) allow(ip string) bool {
 func (l *ipRateLimiter) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if r.Method == http.MethodPost && (strings.HasPrefix(p, "/api/auth/") || p == "/api/cloud/upload") {
+		if r.Method == http.MethodPost && (strings.HasPrefix(p, "/api/auth/") || strings.HasPrefix(p, "/api/admin/auth/") || p == "/api/cloud/upload") {
 			ip := r.RemoteAddr
 			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 				ip = host
