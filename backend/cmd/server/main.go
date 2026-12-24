@@ -72,7 +72,8 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 
 func buildAllowedOrigins(cfg *config.Config) map[string]struct{} {
 	origins := map[string]struct{}{
-		"https://admin.noappmusic.online": {},
+		"https://admin.noappmusic.online":      {},
+		"https://noappmusic-admin.vercel.app":  {},
 	}
 	if cfg.Env != "production" {
 		origins["http://localhost:5174"] = struct{}{}

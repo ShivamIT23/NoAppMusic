@@ -17,16 +17,18 @@ func TestCORSPreflightAndOrigins(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	// Allowed default admin origin preflight
-	req := httptest.NewRequest(http.MethodOptions, "/api/admin/site-content/default", nil)
-	req.Header.Set("Origin", "https://admin.noappmusic.online")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected 204 for admin preflight, got %d", rec.Code)
-	}
-	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://admin.noappmusic.online" {
-		t.Fatalf("unexpected ACAO header: %q", got)
+	// Allowed default admin origins preflight
+	for _, origin := range []string{"https://admin.noappmusic.online", "https://noappmusic-admin.vercel.app"} {
+		req := httptest.NewRequest(http.MethodOptions, "/api/admin/site-content/default", nil)
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("expected 204 for %s preflight, got %d", origin, rec.Code)
+		}
+		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+			t.Fatalf("unexpected ACAO header for %s: %q", origin, got)
+		}
 	}
 
 	// Configured extra origin (trailing slash stripped)
