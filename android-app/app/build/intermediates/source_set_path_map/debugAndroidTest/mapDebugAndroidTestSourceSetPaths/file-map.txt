@@ -1,0 +1,4 @@
+online.noappmusic.app.test.app-androidTest-0 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\generated\res\resValues\androidTest\debug
+online.noappmusic.app.test.app-mergeDebugAndroidTestResources-1 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\merged.dir
+online.noappmusic.app.test.app-mergeDebugAndroidTestResources-2 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\incremental\debugAndroidTest\mergeDebugAndroidTestResources\stripped.dir
+online.noappmusic.app.test.app-debugAndroidTest-3 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\merged_res\debugAndroidTest\mergeDebugAndroidTestResources

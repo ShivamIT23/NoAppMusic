@@ -10,6 +10,7 @@ services:
     env_file:
       - path: ../.env
         required: false
+        format: raw
     environment:
       GO_BACKEND_HOST: "0.0.0.0"
       GO_BACKEND_PORT: "8080"

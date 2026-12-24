@@ -1,0 +1,30 @@
+online.noappmusic.app-fragment-1.5.4-0 C:\Users\shiva\.gradle\caches\9.6.0\transforms\02ba57617d27ce009a46af6c924a0845\transformed\fragment-1.5.4\res
+online.noappmusic.app-lifecycle-viewmodel-ktx-2.6.2-1 C:\Users\shiva\.gradle\caches\9.6.0\transforms\06aec42a9ad64964d89bd39fe8a3ce24\transformed\lifecycle-viewmodel-ktx-2.6.2\res
+online.noappmusic.app-activity-ktx-1.9.0-2 C:\Users\shiva\.gradle\caches\9.6.0\transforms\1a1d9f6a696f798a3c0a457292a50abf\transformed\activity-ktx-1.9.0\res
+online.noappmusic.app-lifecycle-livedata-core-2.6.2-3 C:\Users\shiva\.gradle\caches\9.6.0\transforms\2b53c9d6806ca4f58e357cbc3c9b761b\transformed\lifecycle-livedata-core-2.6.2\res
+online.noappmusic.app-appcompat-1.7.0-4 C:\Users\shiva\.gradle\caches\9.6.0\transforms\39c38ac111c46e6edbe18deaf42e7342\transformed\appcompat-1.7.0\res
+online.noappmusic.app-emoji2-views-helper-1.3.0-5 C:\Users\shiva\.gradle\caches\9.6.0\transforms\46d35eaf17e2e383518f463a75dc3cb1\transformed\emoji2-views-helper-1.3.0\res
+online.noappmusic.app-startup-runtime-1.1.1-6 C:\Users\shiva\.gradle\caches\9.6.0\transforms\549992adb5882447a8cf74a3ffcf0225\transformed\startup-runtime-1.1.1\res
+online.noappmusic.app-emoji2-1.3.0-7 C:\Users\shiva\.gradle\caches\9.6.0\transforms\58099c9cab5863abab4b1fce0ee6ca41\transformed\emoji2-1.3.0\res
+online.noappmusic.app-activity-1.9.0-8 C:\Users\shiva\.gradle\caches\9.6.0\transforms\58778fe8b6de52be7e921a2cba41065e\transformed\activity-1.9.0\res
+online.noappmusic.app-annotation-experimental-1.4.0-9 C:\Users\shiva\.gradle\caches\9.6.0\transforms\5c7ba20d3981d4d5023ce5b2045d6163\transformed\annotation-experimental-1.4.0\res
+online.noappmusic.app-lifecycle-runtime-2.6.2-10 C:\Users\shiva\.gradle\caches\9.6.0\transforms\5d43cd1ac03b8a2d29f2060dbaff35d3\transformed\lifecycle-runtime-2.6.2\res
+online.noappmusic.app-lifecycle-runtime-ktx-2.6.2-11 C:\Users\shiva\.gradle\caches\9.6.0\transforms\5e45ba4d2d42f331eb49a44a95cecf19\transformed\lifecycle-runtime-ktx-2.6.2\res
+online.noappmusic.app-savedstate-1.2.1-12 C:\Users\shiva\.gradle\caches\9.6.0\transforms\6a07e211e818bcf6b4c2fc617455b3ab\transformed\savedstate-1.2.1\res
+online.noappmusic.app-savedstate-ktx-1.2.1-13 C:\Users\shiva\.gradle\caches\9.6.0\transforms\6d34a393ef5737e24d247027d8f549f8\transformed\savedstate-ktx-1.2.1\res
+online.noappmusic.app-core-runtime-2.2.0-14 C:\Users\shiva\.gradle\caches\9.6.0\transforms\7558f6676c6ecd8fc755b8af52dfe76d\transformed\core-runtime-2.2.0\res
+online.noappmusic.app-lifecycle-viewmodel-2.6.2-15 C:\Users\shiva\.gradle\caches\9.6.0\transforms\b367dd482c5ca2a142f318f007337677\transformed\lifecycle-viewmodel-2.6.2\res
+online.noappmusic.app-core-1.13.1-16 C:\Users\shiva\.gradle\caches\9.6.0\transforms\b6d211dce56619112f737c183a581067\transformed\core-1.13.1\res
+online.noappmusic.app-core-ktx-1.13.1-17 C:\Users\shiva\.gradle\caches\9.6.0\transforms\bc6f6fa47d6b49356418dfd04662dc13\transformed\core-ktx-1.13.1\res
+online.noappmusic.app-lifecycle-viewmodel-savedstate-2.6.2-18 C:\Users\shiva\.gradle\caches\9.6.0\transforms\bfd35c27f149de12506d5fbea3f20951\transformed\lifecycle-viewmodel-savedstate-2.6.2\res
+online.noappmusic.app-lifecycle-livedata-2.6.2-19 C:\Users\shiva\.gradle\caches\9.6.0\transforms\c59d44fdf21b5f35d6eac6d0b63ce29b\transformed\lifecycle-livedata-2.6.2\res
+online.noappmusic.app-lifecycle-process-2.6.2-20 C:\Users\shiva\.gradle\caches\9.6.0\transforms\d51a14657c971be56f0fad79b5b17c56\transformed\lifecycle-process-2.6.2\res
+online.noappmusic.app-profileinstaller-1.3.1-21 C:\Users\shiva\.gradle\caches\9.6.0\transforms\f27d0a8b6f741c240fe96edcb39fb052\transformed\profileinstaller-1.3.1\res
+online.noappmusic.app-appcompat-resources-1.7.0-22 C:\Users\shiva\.gradle\caches\9.6.0\transforms\fb67b64ed1c7a8bf524f5dea1080965a\transformed\appcompat-resources-1.7.0\res
+online.noappmusic.app-pngs-23 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\generated\res\pngs\debug
+online.noappmusic.app-resValues-24 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\generated\res\resValues\debug
+online.noappmusic.app-packageDebugResources-25 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\incremental\debug\packageDebugResources\merged.dir
+online.noappmusic.app-packageDebugResources-26 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\incremental\debug\packageDebugResources\stripped.dir
+online.noappmusic.app-debug-27 T:\Test Projects\Collab_Spotify_Project\android-app\app\build\intermediates\merged_res\debug\mergeDebugResources
+online.noappmusic.app-debug-28 T:\Test Projects\Collab_Spotify_Project\android-app\app\src\debug\res
+online.noappmusic.app-main-29 T:\Test Projects\Collab_Spotify_Project\android-app\app\src\main\res

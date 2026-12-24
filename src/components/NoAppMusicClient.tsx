@@ -64,7 +64,16 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
     }
     meta.content = serverMode;
 
-    if (window.__NOAPPMUSIC_BOOTED__ || window.__NOAPPMUSIC_ENGINE_LOADING__) return;
+    if (window.__NOAPPMUSIC_BOOTED__) {
+      const mainEl = document.getElementById('mainContent');
+      if (mainEl && mainEl.childElementCount === 0) {
+        // Fresh DOM remount after client-side navigation back from /pricing or /extension:
+        // reload once so the imperative engine rebinds cleanly with zero duplicate listeners.
+        window.location.reload();
+      }
+      return;
+    }
+    if (window.__NOAPPMUSIC_ENGINE_LOADING__) return;
     window.__NOAPPMUSIC_ENGINE_LOADING__ = true;
 
     (async () => {

@@ -138,6 +138,7 @@ export default function ExtensionControls() {
   const [bridge, setBridge] = useState<BridgeState | null>(null);
   const [miniOpen, setMiniOpen] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [apkDismissed, setApkDismissed] = useState(false);
   // When user clicks X (not "Don't ask"), collapse prompt into border-locked rounded orb
   const [collapsedToOrb, setCollapsedToOrb] = useState(false);
   const [orbPos, setOrbPos] = useState<BorderPos>({ edge: 'right', ratio: 0.72 });
@@ -172,6 +173,11 @@ export default function ExtensionControls() {
 
   useEffect(() => {
     setMounted(true);
+    try {
+      setApkDismissed(localStorage.getItem('noappmusic_apk_prompt_dismissed') === '1');
+    } catch {
+      // Ignore restricted storage
+    }
     setOrbPos(loadBorderPos());
     try {
       const savedDeck = localStorage.getItem(DECK_POS_KEY);
@@ -674,10 +680,23 @@ export default function ExtensionControls() {
   const isMobile =
     vp.w <= 820 ||
     (mounted && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+  const isInsideAndroidApp =
+    mounted && /NoAppMusicApp/i.test(navigator.userAgent || '');
 
   const promptEligible = mounted && !isMobile && !extInstalled && promptEnabled && !promptDismissed;
+  const apkPromptEligible = mounted && isMobile && !isInsideAndroidApp && !apkDismissed;
   const showPrompt = promptEligible && !collapsedToOrb;
-  const showOrb = promptEligible && collapsedToOrb;
+  const showApkPrompt = apkPromptEligible && !collapsedToOrb;
+  const showOrb = (promptEligible || apkPromptEligible) && collapsedToOrb;
+
+  const dismissApkPrompt = () => {
+    setApkDismissed(true);
+    try {
+      localStorage.setItem('noappmusic_apk_prompt_dismissed', '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const showMiniTab = Boolean(bridge && (miniOpen || (bridge.miniTabEnabled && extInstalled)));
   const pct = bridge && bridge.duration > 0 ? Math.min(100, (bridge.currentTime / bridge.duration) * 100) : 0;
@@ -686,6 +705,71 @@ export default function ExtensionControls() {
 
   return (
     <>
+      {/* Mobile Android App Download APK Prompt */}
+      {showApkPrompt && (
+        <div
+          role="region"
+          aria-label="Download NoAppMusic Android app"
+          style={{
+            position: 'fixed',
+            right: 16,
+            left: 16,
+            bottom: 136,
+            zIndex: 620,
+            maxWidth: 360,
+            marginLeft: 'auto',
+            background: 'var(--bg-elevated)',
+            border: '1px solid var(--rule-strong)',
+            boxShadow: 'var(--shadow-lg)',
+            padding: '14px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+            <div>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--accent)', letterSpacing: '0.7px', textTransform: 'uppercase', marginBottom: 4 }}>
+                Android App
+              </div>
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
+                Install the NoAppMusic app?
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCollapsedToOrb(true)}
+              title="Minimize to border button"
+              aria-label="Minimize APK download prompt"
+              className="icon-btn btn-xs"
+            >
+              <CloseRoundedIcon sx={{ fontSize: 16 }} />
+            </button>
+          </div>
+          <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>
+            Open NoAppMusic as a standalone app with smoother playback and quick access from your home screen.
+          </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+            <a
+              href="/noappmusic.apk"
+              download="noappmusic.apk"
+              className="btn-primary"
+              style={{ height: 36, padding: '0 14px', fontSize: 12, textDecoration: 'none', gap: 6 }}
+            >
+              <DownloadRoundedIcon sx={{ fontSize: 16 }} />
+              <span>Download APK</span>
+            </a>
+            <button
+              type="button"
+              onClick={dismissApkPrompt}
+              style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto', textDecoration: 'underline' }}
+            >
+              Don&apos;t ask
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Download Prompt Modal Card */}
       {showPrompt && (
         <div
