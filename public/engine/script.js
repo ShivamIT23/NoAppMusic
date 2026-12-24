@@ -1364,25 +1364,37 @@
           ? '<span class="local-hero-eyebrow">Offline Ready • Works Without Internet</span>'
           : '<span class="local-hero-eyebrow">100% Local • Zero Uploads</span>'));
 
+    const sc = runtime.siteContent || {};
+    const heroCfg = sc.hero || {};
+    const heroHeadline = heroCfg.headline ? esc(heroCfg.headline) : 'Play local music<br>files offline.';
+    const heroSubtext = heroCfg.subtext
+      ? esc(heroCfg.subtext)
+      : (runtime.serverMode
+          ? 'Pick a folder on your PC. Instant offline playback, zero uploads.'
+          : 'Pick a folder on your phone or PC. Instant offline playback, zero uploads.');
+    const heroPrimaryText = heroCfg.primaryButtonText ? esc(heroCfg.primaryButtonText) : 'Scan &amp; Play My Music';
+    const heroSecondaryText = heroCfg.secondaryButtonText ? esc(heroCfg.secondaryButtonText) : 'Open Folder';
+    const heroImageUrl = heroCfg.heroImageUrl ? esc(heroCfg.heroImageUrl) : '/image/hero.png';
+    const heroPriceNote = heroCfg.priceNote
+      ? esc(heroCfg.priceNote)
+      : 'Free forever locally · Cloud backup from <a href="/pricing">$4.99/mo</a>';
+
     const heroHtml = `
       <section class="local-hero-card">
         <div class="local-hero-left">
-          <h2>Play local music<br>files offline.</h2>
-          <p>${runtime.serverMode
-            ? 'Pick a folder on your PC. Instant offline playback, zero uploads.'
-            : 'Pick a folder on your phone or PC. Instant offline playback, zero uploads.'
-          }</p>
+          <h2>${heroHeadline}</h2>
+          <p>${heroSubtext}</p>
           <div class="local-hero-actions">
-            <button class="btn-primary" id="localAutoScanBtn">Scan &amp; Play My Music</button>
+            <button class="btn-primary" id="localAutoScanBtn">${heroPrimaryText}</button>
             ${localTracks.length
               ? `<button class="btn-secondary" data-quick-play-type="local" data-quick-play-id="local">Play All (${localTracks.length})</button>`
-              : `<button class="btn-secondary" id="localOpenFolderBtn">Open Folder</button>`
+              : `<button class="btn-secondary" id="localOpenFolderBtn">${heroSecondaryText}</button>`
             }
           </div>
-          <div class="local-hero-price-note">Free forever locally · Cloud backup from <a href="/pricing">$4.99/mo</a></div>
+          <div class="local-hero-price-note">${heroPriceNote}</div>
         </div>
         <div class="local-hero-right">
-          <img src="/image/hero.png" alt="NoAppMusic player preview" class="local-hero-photo" loading="eager">
+          <img src="${heroImageUrl}" alt="NoAppMusic player preview" class="local-hero-photo" loading="eager">
         </div>
       </section>
     `;
@@ -6991,6 +7003,53 @@
     }
   });
 
+  async function loadSiteContent() {
+    try {
+      const res = await fetch('/api/site-content/default', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const content = data && data.content;
+      if (!content || typeof content !== 'object') return;
+      runtime.siteContent = content;
+
+      // Apply brand name, logo & accent color when provided
+      if (content.brand) {
+        if (typeof content.brand.name === 'string' && content.brand.name.trim()) {
+          document.querySelectorAll('.brand-name').forEach(el => {
+            el.textContent = content.brand.name.trim();
+          });
+        }
+        if (typeof content.brand.logoUrl === 'string' && /^https?:\/\/|^\//i.test(content.brand.logoUrl.trim())) {
+          document.querySelectorAll('.brand-logo').forEach(el => {
+            el.setAttribute('src', content.brand.logoUrl.trim());
+          });
+        }
+        if (typeof content.brand.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(content.brand.accentColor.trim())) {
+          document.documentElement.style.setProperty('--accent', content.brand.accentColor.trim());
+        }
+      }
+
+      // Apply top navigation labels/links when provided
+      if (Array.isArray(content.nav) && content.nav.length > 0) {
+        const tabs = document.querySelectorAll('.top-nav-pills .top-nav-tab');
+        content.nav.forEach((item, idx) => {
+          if (!tabs[idx] || !item || typeof item.label !== 'string') return;
+          const span = tabs[idx].querySelector('span');
+          if (span) span.textContent = item.label;
+          if (tabs[idx].tagName === 'A' && typeof item.href === 'string' && item.href.trim()) {
+            tabs[idx].setAttribute('href', item.href.trim());
+          }
+        });
+      }
+
+      if (currentRoute().view === 'home') {
+        renderHomeView();
+      }
+    } catch {
+      // Fall back silently to built-in defaults when offline or unconfigured
+    }
+  }
+
   // =========================================================================
   // Initial Boot
   // =========================================================================
@@ -7004,5 +7063,6 @@
   updateHistoryButtons();
   restoreSavedLocalTracks();
   probeLocalServer();
+  loadSiteContent();
   registerServiceWorker();
 })();
