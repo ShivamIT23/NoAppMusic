@@ -71,6 +71,7 @@ export default function NoAppMusicClient({ serverMode }: NoAppMusicClientProps) 
       try {
         await loadScriptOnce('/engine/data.js');
         await loadScriptOnce('/engine/audio.js');
+        await loadScriptOnce('/engine/scanner.js');
         await loadScriptOnce('/engine/script.js');
       } catch (err) {
         console.error('NoAppMusic engine failed to initialize:', err);

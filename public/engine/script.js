@@ -150,6 +150,22 @@
   const state = loadState();
   const localTracks = []; // In-session local audio files (Blob URLs cannot persist across reload)
   const localFolders = []; // Connected / detected computer folders
+  const SCANNER = window.NOAPPMUSIC_SCANNER;
+  const scannerConfig = SCANNER ? SCANNER.createScannerConfig() : {
+    isMobile: false, dirConcurrency: 4, fileConcurrency: 8, metadataConcurrency: 2,
+    maxPendingFiles: 128, sliceBudgetMs: 6, renderBatchMs: 240, progressBatchMs: 130,
+    maxObjectUrls: 32, idbBulkSize: 250
+  };
+  const libraryIndex = SCANNER ? new SCANNER.MusicLibraryIndex() : null;
+  const objectUrlLRU = SCANNER ? new SCANNER.ObjectUrlLRU(scannerConfig.maxObjectUrls) : null;
+  const metadataWorker = SCANNER ? new SCANNER.MetadataWorkerClient() : null;
+  const dirScanQueue = SCANNER ? new SCANNER.AsyncTaskQueue(scannerConfig.dirConcurrency, 0) : null;
+  const metaScanQueue = SCANNER ? new SCANNER.AsyncTaskQueue(scannerConfig.metadataConcurrency, scannerConfig.maxPendingFiles) : null;
+  const builtinTrackMap = new Map(DATA.TRACKS.map(t => [t.id, t]));
+  const DEFAULT_LOCAL_COVER = DATA.LIKED_COVER;
+  const folderCoverCache = new Map();
+  let scanGenerationCounter = 0;
+  let activePlayRequestToken = 0;
   const onlineTrendingTracks = []; // Live full-length free songs from Audius
   const onlineSearchTracks = []; // Live search results (Audius or iTunes)
   const onlineGenreCache = new Map(); // genre -> Array<track>
@@ -240,9 +256,9 @@
   function getTrack(id) {
     if (!id) return null;
     return onlineTrackMap.get(id)
-      || localTracks.find(t => t.id === id)
+      || (libraryIndex ? libraryIndex.getTrackById(id) : localTracks.find(t => t.id === id))
       || savedLocalTrackMap.get(id)
-      || DATA.TRACKS.find(t => t.id === id)
+      || builtinTrackMap.get(id)
       || null;
   }
   function rememberOnlineTrack(t) {
@@ -329,7 +345,8 @@
     return state.playlists.find(p => p.id === id) || null;
   }
   function getFolder(id) {
-    return localFolders.find(f => f.id === id) || null;
+    if (!id) return null;
+    return libraryIndex ? libraryIndex.getFolderById(id) : (localFolders.find(f => f.id === id) || null);
   }
   function trackArtistName(t) {
     if (t && t.artistName) return t.artistName;
@@ -579,6 +596,39 @@
     return `${AUDIUS_PUBLIC_HOST}/v1/tracks/${encodeURIComponent(rawId)}/stream?app_name=${AUDIUS_APP_NAME}`;
   }
 
+  async function ensureTrackPlayableUrl(track) {
+    if (!track) return '';
+    if (track.provider === 'audius') return resolveOnlineStreamUrl(track);
+    if (track.localUrl && !track.localUrl.startsWith('blob:')) return track.localUrl;
+    if (track.localUrl && track.localUrl.startsWith('blob:')) {
+      if (objectUrlLRU) objectUrlLRU.pin(track.id);
+      return track.localUrl;
+    }
+    const cachedUrl = objectUrlLRU ? objectUrlLRU.get(track.id) : null;
+    if (cachedUrl) {
+      track.localUrl = cachedUrl;
+      if (objectUrlLRU) objectUrlLRU.pin(track.id);
+      return cachedUrl;
+    }
+    // Lazy File resolution for handle-backed tracks discovered without calling getFile()
+    let file = track.fileRef || null;
+    if (!file && track.fileHandle && SCANNER) {
+      file = await SCANNER.resolveTrackFile(track);
+    }
+    if (!file) return '';
+    try {
+      const url = URL.createObjectURL(file);
+      if (objectUrlLRU) {
+        objectUrlLRU.unpinAllExcept(track.id);
+        objectUrlLRU.set(track.id, url, true);
+      }
+      track.localUrl = url;
+      return url;
+    } catch (e) {
+      return '';
+    }
+  }
+
   function loadTrackById(id, options = {}) {
     const track = getTrack(id);
     if (!track) return;
@@ -587,6 +637,7 @@
       track.streamUrl = resolveOnlineStreamUrl(track);
     }
 
+    const reqToken = ++activePlayRequestToken;
     runtime.currentTrackId = track.id;
     if (options.contextTrackIds) {
       runtime.contextTrackIds = options.contextTrackIds.slice();
@@ -604,7 +655,41 @@
     }
     saveState();
 
+    // If track needs lazy file resolution / object URL creation, resolve async with race-condition guard
+    const needsLazyResolve = !track.provider && !track.streamUrl && !track.localUrl && (track.fileRef || track.fileHandle);
+    if (needsLazyResolve) {
+      updatePlayerUI();
+      renderLibrary();
+      highlightCurrentTrackRows();
+      ensureTrackPlayableUrl(track).then(url => {
+        if (reqToken !== activePlayRequestToken) return; // Superseded by a newer track switch
+        if (!url) {
+          toast(`Could not access "${track.title}". Reconnect its folder to play.`, 'danger');
+          return;
+        }
+        audio.load(track, options.autoplay !== false);
+        // Prioritize metadata extraction for the currently playing track
+        if (metadataWorker && track.fileRef && !track._metaParsed) {
+          scheduleTrackMetadata(track, 100);
+        }
+        runtime.activeLyricIdx = -1;
+        updatePlayerUI();
+        if (runtime.rightPanelOpen) renderRightPanel();
+        if (runtime.fullscreenOpen) updateFullscreenMeta();
+        highlightCurrentTrackRows();
+      });
+      return;
+    }
+
+    if (track.localUrl && objectUrlLRU) {
+      objectUrlLRU.unpinAllExcept(track.id);
+      objectUrlLRU.pin(track.id);
+    }
+
     audio.load(track, options.autoplay !== false);
+    if (metadataWorker && track.fileRef && !track._metaParsed && !track.provider) {
+      scheduleTrackMetadata(track, 100);
+    }
     runtime.activeLyricIdx = -1;
     updatePlayerUI();
     renderLibrary();
@@ -1182,7 +1267,12 @@
       </div>
     `;
 
-    const rows = tracks.map((t, i) => {
+    const totalMatches = tracks.length;
+    const displayLimit = Math.max(200, Number(runtime.trackTableLimit) || 200);
+    const visibleTracks = totalMatches > displayLimit ? tracks.slice(0, displayLimit) : tracks;
+    const remainingCount = totalMatches - visibleTracks.length;
+
+    const rows = visibleTracks.map((t, i) => {
       const ar = getArtist(t.artistId);
       const arName = trackArtistName(t);
       const al = getAlbum(t.albumId);
@@ -1201,7 +1291,7 @@
             <span class="row-play-icon">${ICONS.play}</span>
           </div>
           <div class="track-main">
-            <img src="${esc(t.cover)}" alt="" class="track-thumb">
+            <img src="${esc(t.cover)}" alt="" class="track-thumb" loading="lazy" decoding="async">
             <div class="track-meta">
               <div class="track-name">${esc(t.title)}${t.provider ? `<span class="provider-badge ${esc(t.provider)}">${t.provider === 'audius' ? 'Audius' : '30s Preview'}</span>` : ''}</div>
               <div class="track-sub">
@@ -1227,7 +1317,11 @@
       `;
     }).join('');
 
-    return `<div class="track-table">${head}${rows}</div>`;
+    const moreBtn = remainingCount > 0
+      ? `<div style="display:flex;justify-content:center;padding:18px 0 6px"><button type="button" class="outline-pill-btn" data-load-more-tracks="1">Show more songs (${remainingCount.toLocaleString()} remaining of ${totalMatches.toLocaleString()})</button></div>`
+      : '';
+
+    return `<div class="track-table">${head}${rows}${moreBtn}</div>`;
   }
 
   // =========================================================================
@@ -2010,7 +2104,7 @@
           const kind = trackSourceKind(t);
           return `
           <div class="compact-track-row" data-track-id="${esc(t.id)}">
-            <img src="${esc(t.cover)}" alt="" class="track-thumb">
+            <img src="${esc(t.cover)}" alt="" class="track-thumb" loading="lazy" decoding="async">
             <div class="track-meta">
               <div class="track-name">${esc(t.title)}<span class="source-badge ${kind === 'builtin' ? 'builtin' : ''}">${esc(trackSourceLabel(t))}</span></div>
               <div class="track-sub">${esc(trackArtistName(t))} • ${esc(trackAlbumName(t))}</div>
@@ -3476,15 +3570,23 @@
   }
 
   function makeFolderCover(name, seedOffset = 0) {
+    const cacheKey = `${name}|${seedOffset}`;
+    if (folderCoverCache.has(cacheKey)) return folderCoverCache.get(cacheKey);
     let hash = 0;
     for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash) + name.charCodeAt(i);
     const sw = DATA.PLAYLIST_COLOR_SWATCHES[Math.abs(hash + seedOffset) % DATA.PLAYLIST_COLOR_SWATCHES.length];
-    return DATA.makeCover({
+    const uri = DATA.makeCover({
       ...sw,
       title: name.slice(0, 13),
       subtitle: 'Local Folder',
       seed: (Math.abs(hash) % 700) + 50
     });
+    if (folderCoverCache.size > 300) {
+      const firstKey = folderCoverCache.keys().next().value;
+      folderCoverCache.delete(firstKey);
+    }
+    folderCoverCache.set(cacheKey, uri);
+    return uri;
   }
 
   function parseAudioMetadata(file, relativePath, rootFolderName) {
@@ -3557,22 +3659,56 @@
     }
   }
 
-  function createLocalTrackEntry(file, relativePath, folder) {
-    const meta = parseAudioMetadata(file, relativePath, folder ? folder.name : 'Local Files');
-    const id = uid('loc');
-    const url = URL.createObjectURL(file);
-    let seed = 0;
-    for (let i = 0; i < meta.title.length; i++) seed += meta.title.charCodeAt(i);
-    const cover = DATA.makeCover({
-      c1: '#065f46',
-      c2: '#0f172a',
-      c3: '#10b981',
-      accent: '#6ee7b7',
-      style: folder ? 'bars' : 'vinyl',
-      title: meta.title.slice(0, 13),
-      subtitle: folder ? folder.name.slice(0, 16) : 'Local File',
-      seed: (seed % 500) + 10
-    });
+  // Background metadata extraction via Web Worker (reads only first 64 KB header slice)
+  function scheduleTrackMetadata(entry, priority = 0) {
+    if (!entry || entry._metaParsed || entry._metaScheduled || !metadataWorker || !metaScanQueue) return;
+    entry._metaScheduled = true;
+    metaScanQueue.enqueue(async () => {
+      if (entry._metaParsed) return;
+      let file = entry.fileRef || null;
+      if (!file && entry.fileHandle && SCANNER) {
+        file = await SCANNER.resolveTrackFile(entry);
+      }
+      if (!file) {
+        entry._metaScheduled = false;
+        return;
+      }
+      const meta = await metadataWorker.parseFileHeader(file, entry.id);
+      entry._metaParsed = true;
+      if (meta) {
+        if (meta.title) entry.title = meta.title;
+        if (meta.artistName) entry.artistName = meta.artistName;
+        if (meta.albumName) entry.albumName = meta.albumName;
+        if (meta.genre) entry.genre = meta.genre;
+        if (meta.year) entry.year = meta.year;
+        if (runtime.currentTrackId === entry.id) updatePlayerUI();
+        if (SCANNER && SCANNER.MusicIndexDB) {
+          SCANNER.MusicIndexDB.putBulk('metadata', [{
+            id: entry.id,
+            fingerprint: entry.fingerprint || '',
+            title: entry.title,
+            artistName: entry.artistName,
+            albumName: entry.albumName,
+            genre: entry.genre,
+            year: entry.year || '',
+            duration: entry.duration || 0
+          }]);
+        }
+      }
+    }, priority);
+  }
+
+  function createLightweightTrackEntry({ file, fileName, relativePath, folder, rootId, fileHandle }) {
+    const pseudoFile = file || { name: fileName || 'Track', size: 0, lastModified: 0 };
+    const meta = parseAudioMetadata(pseudoFile, relativePath, folder ? folder.name : 'Local Files');
+    const resolvedRootId = rootId || (folder && (folder.rootId || folder.id)) || 'picker';
+    const normRel = meta.relativePath || fileName || pseudoFile.name;
+    const id = (SCANNER && resolvedRootId)
+      ? SCANNER.makeStableTrackId(resolvedRootId, normRel)
+      : uid('loc');
+    const fileSize = file ? file.size : 0;
+    const lastModified = file ? (file.lastModified || 0) : 0;
+    const fingerprint = SCANNER ? SCANNER.makeFileFingerprint(fileSize, lastModified) : `${fileSize}:${lastModified}`;
     const entry = {
       id,
       title: meta.title,
@@ -3580,32 +3716,64 @@
       artistName: meta.artistName,
       albumId: 'local-al',
       albumName: meta.albumName,
+      rootId: resolvedRootId,
       folderId: folder ? folder.id : null,
       folderName: folder ? folder.name : 'Local Files',
       subfolder: meta.subfolder,
-      relativePath: meta.relativePath,
-      fileKey: `${meta.relativePath}|${file.size}|${file.lastModified || 0}`,
-      duration: 180,
+      relativePath: normRel,
+      fileName: fileName || pseudoFile.name,
+      fileSize,
+      lastModified,
+      fingerprint,
+      fileKey: `${(fileName || pseudoFile.name).replace(/\\/g, '/')}|${fingerprint}`,
+      duration: 0,
       plays: 0,
       genre: 'Local',
       explicit: false,
       color: '#10b981',
-      cover,
+      // Use lightweight shared cover during scan to avoid generating 10k-100k SVG data URIs
+      cover: (folder && folder.cover) ? folder.cover : DEFAULT_LOCAL_COVER,
       type: 'track',
-      localUrl: url,
-      fileRef: file,
+      // Lazy URL creation: blob URLs are created on-demand via objectUrlLRU when played
+      localUrl: '',
+      fileRef: file || null,
+      fileHandle: fileHandle || null,
+      _metaParsed: false,
+      _metaScheduled: false,
       lyrics: [{ time: 0, text: `♪ Playing from ${folder ? folder.name : 'Local Files'} — open Visualizer for live spectrum! ♪` }]
     };
+    return entry;
+  }
+
+  function createLocalTrackEntry(file, relativePath, folder) {
+    const entry = createLightweightTrackEntry({
+      file,
+      fileName: file.name,
+      relativePath,
+      folder,
+      rootId: folder ? (folder.rootId || folder.id) : 'loose'
+    });
+    // For loose single-file imports, create an immediate LRU-managed blob URL and probe duration
+    try {
+      const url = URL.createObjectURL(file);
+      entry.localUrl = url;
+      if (objectUrlLRU) objectUrlLRU.set(entry.id, url, false);
+    } catch (e) {}
     scheduleDurationProbe(entry);
+    scheduleTrackMetadata(entry, 10);
     return entry;
   }
 
   function revokeTrackBlob(track) {
-    if (track && track.localUrl && track.localUrl.startsWith('blob:')) {
+    if (!track) return;
+    if (objectUrlLRU) {
+      objectUrlLRU.revoke(track.id);
+    } else if (track.localUrl && track.localUrl.startsWith('blob:')) {
       try {
         URL.revokeObjectURL(track.localUrl);
       } catch (e) {}
     }
+    track.localUrl = '';
   }
 
   function upsertFolderTracks(folder, fileItems) {
@@ -3697,6 +3865,9 @@
     el.querySelector('#scanBannerActionBtn').addEventListener('click', () => {
       if (activeScanState && !activeScanState.done) {
         activeScanState.cancelled = true;
+        if (dirScanQueue) dirScanQueue.cancelAll();
+        if (metaScanQueue) metaScanQueue.cancelAll();
+        if (metadataWorker) metadataWorker.cancelAll();
         updateScanBanner({ title: 'Stopping scan…' });
       } else {
         hideScanBanner();
@@ -3739,12 +3910,13 @@
     if (el) el.classList.add('hidden');
   }
 
-  function addSingleScannedTrack(file, relativePath, options = {}) {
-    const { dirPath, folderName, fileName } = splitDirAndFile(relativePath, options.rootName || 'Local Folder');
-    let folder = localFolders.find(f => f.dirPath === dirPath && f.source !== 'server');
+  function getOrCreateIndexedFolder(rootId, dirPath, folderName, options = {}) {
+    let folder = libraryIndex ? libraryIndex.getFolderByKey(rootId, dirPath) : localFolders.find(f => f.rootId === rootId && f.dirPath === dirPath && f.source !== 'server');
     if (!folder) {
+      const id = (SCANNER && rootId) ? SCANNER.makeStableFolderId(rootId, dirPath) : uid('fld');
       folder = {
-        id: uid('fld'),
+        id,
+        rootId,
         name: folderName,
         dirPath,
         handle: options.handle || null,
@@ -3756,24 +3928,126 @@
         lastScanned: Date.now()
       };
       localFolders.unshift(folder);
+      if (libraryIndex) libraryIndex.registerFolder(folder);
     } else if (options.handle && !folder.handle) {
       folder.handle = options.handle;
     }
-    const key = `${fileName.replace(/\\/g, '/')}|${file.size}|${file.lastModified || 0}`;
-    const existing = localTracks.find(t => t.folderId === folder.id && t.fileKey === key);
-    if (existing) {
-      if (!existing.fileRef) existing.fileRef = file;
-      return { folder, track: existing, added: false };
+    return folder;
+  }
+
+  function addSingleScannedTrack(file, relativePath, options = {}) {
+    const rootId = options.rootId || options.source || 'picker';
+    const { dirPath, folderName, fileName } = splitDirAndFile(relativePath, options.rootName || 'Local Folder');
+    const folder = getOrCreateIndexedFolder(rootId, dirPath, folderName, options);
+
+    const fileSize = file ? file.size : 0;
+    const lastModified = file ? (file.lastModified || 0) : 0;
+    const fingerprint = SCANNER ? SCANNER.makeFileFingerprint(fileSize, lastModified) : `${fileSize}:${lastModified}`;
+    const key = `${fileName.replace(/\\/g, '/')}|${fingerprint}`;
+
+    // O(1) per-folder deduplication + stable path lookup
+    const existingByKey = libraryIndex
+      ? libraryIndex.getTrackByFolderAndKey(folder.id, key)
+      : localTracks.find(t => t.folderId === folder.id && t.fileKey === key);
+    if (existingByKey) {
+      if (file && !existingByKey.fileRef) existingByKey.fileRef = file;
+      if (options.fileHandle && !existingByKey.fileHandle) existingByKey.fileHandle = options.fileHandle;
+      return { folder, track: existingByKey, added: false, modified: false };
     }
-    const entry = createLocalTrackEntry(file, fileName, folder);
+
+    const normRel = String(relativePath || fileName).replace(/\\/g, '/');
+    const stableId = libraryIndex ? libraryIndex.getTrackIdByPath(rootId, normRel) : null;
+    if (stableId) {
+      const existingByPath = libraryIndex.getTrackById(stableId);
+      if (existingByPath) {
+        // Modified file at the same path: update fingerprint & invalidate cached metadata
+        const prevKey = existingByPath.fileKey;
+        const modified = Boolean(file && existingByPath.fingerprint && existingByPath.fingerprint !== fingerprint);
+        if (file) {
+          existingByPath.fileRef = file;
+          existingByPath.fileSize = fileSize;
+          existingByPath.lastModified = lastModified;
+          existingByPath.fingerprint = fingerprint;
+          existingByPath.fileKey = key;
+        }
+        if (options.fileHandle) existingByPath.fileHandle = options.fileHandle;
+        if (modified) {
+          existingByPath._metaParsed = false;
+          existingByPath._metaScheduled = false;
+          if (libraryIndex) {
+            const km = libraryIndex.folderTrackKeys.get(folder.id);
+            if (km && prevKey) km.delete(prevKey);
+            libraryIndex.registerTrack(existingByPath);
+          }
+          scheduleTrackMetadata(existingByPath, 5);
+        }
+        return { folder, track: existingByPath, added: false, modified };
+      }
+    }
+
+    const entry = createLightweightTrackEntry({
+      file,
+      fileName,
+      relativePath: normRel,
+      folder,
+      rootId,
+      fileHandle: options.fileHandle || null
+    });
     localTracks.push(entry);
     folder.trackIds.push(entry.id);
+    if (libraryIndex) libraryIndex.registerTrack(entry);
     if (entry.subfolder && !folder.subfolders.includes(entry.subfolder)) {
       folder.subfolders.push(entry.subfolder);
     }
     folder.needsPermission = false;
     folder.lastScanned = Date.now();
-    return { folder, track: entry, added: true };
+    return { folder, track: entry, added: true, modified: false };
+  }
+
+  function serializeFolderForIndex(folder) {
+    return {
+      id: folder.id,
+      rootId: folder.rootId || folder.id,
+      name: folder.name,
+      dirPath: folder.dirPath || folder.name,
+      source: folder.source || 'handle',
+      trackCount: folder.trackIds.length,
+      lastScanned: folder.lastScanned || Date.now()
+    };
+  }
+
+  function serializeTrackForIndex(track) {
+    return {
+      id: track.id,
+      rootId: track.rootId || '',
+      folderId: track.folderId || '',
+      folderName: track.folderName || '',
+      relativePath: track.relativePath || '',
+      fileName: track.fileName || '',
+      fileSize: track.fileSize || 0,
+      lastModified: track.lastModified || 0,
+      fingerprint: track.fingerprint || '',
+      title: track.title || '',
+      artistName: track.artistName || 'Local Artist',
+      albumName: track.albumName || '',
+      genre: track.genre || 'Local',
+      duration: track.duration || 0,
+      fileHandle: track.fileHandle || null
+    };
+  }
+
+  async function persistScannedBatch(folders, tracks) {
+    if (!SCANNER || !SCANNER.MusicIndexDB) return;
+    const bulkSize = scannerConfig.idbBulkSize || 250;
+    if (folders && folders.length) {
+      await SCANNER.MusicIndexDB.putBulk('folders', folders.map(serializeFolderForIndex));
+    }
+    if (tracks && tracks.length) {
+      for (let i = 0; i < tracks.length; i += bulkSize) {
+        const slice = tracks.slice(i, i + bulkSize).map(serializeTrackForIndex);
+        await SCANNER.MusicIndexDB.putBulk('tracks', slice);
+      }
+    }
   }
 
   async function collectFilesFromHandle(dirHandle, prefix, out, opts = {}) {
@@ -3884,15 +4158,33 @@
   }
 
   async function scanFolderHandle(folder, options = {}) {
-    const fileItems = [];
+    const rootId = folder.rootId || folder.id;
     const rootLabel = folder.name || (folder.handle && folder.handle.name) || 'Music Folder';
-    const signal = { cancelled: false, done: false };
+    const scanGen = ++scanGenerationCounter;
+    const startWall = performance.now();
+    const signal = { cancelled: false, done: false, gen: scanGen };
+
+    // Cancel any previous running scan cleanly
+    if (activeScanState && !activeScanState.done) {
+      activeScanState.cancelled = true;
+    }
+    if (dirScanQueue) dirScanQueue.cancelAll();
     activeScanState = signal;
+
+    if (SCANNER) SCANNER.perfMark('scan-start');
+
     const touchedFolderIds = new Set();
+    const touchedFoldersMap = new Map();
+    const discoveredTrackIds = new Set();
+    const pendingPersistTracks = [];
     let seenCount = 0;
     let foundCount = 0;
     let addedCount = 0;
+    let modifiedCount = 0;
+    let failedCount = 0;
+    let hadErrors = false;
     let lastRender = 0;
+    let lastBannerTick = 0;
 
     if (!options.silent) {
       updateScanBanner({
@@ -3906,61 +4198,152 @@
     const flushUI = (force = false) => {
       if (options.silent) return;
       const now = performance.now();
-      if (!force && now - lastRender < 260) return;
+      if (!force && now - lastRender < scannerConfig.renderBatchMs) return;
       lastRender = now;
       renderLibrary();
       const v = currentRoute().view;
       if (v === 'local' || v === 'home') renderMainView();
     };
 
-    await collectFilesFromHandle(folder.handle, '', fileItems, {
-      signal,
-      onFileSeen: rel => {
-        seenCount++;
-        if (!options.silent && seenCount % 25 === 0) {
-          updateScanBanner({
-            stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
-            path: `${rootLabel}/${rel}`
-          });
+    const flushBanner = (currentPath, force = false) => {
+      if (options.silent) return;
+      const now = performance.now();
+      if (!force && now - lastBannerTick < scannerConfig.progressBatchMs) return;
+      lastBannerTick = now;
+      const elapsedSec = Math.max(0.1, (now - startWall) / 1000);
+      const rate = Math.round(seenCount / elapsedSec);
+      updateScanBanner({
+        stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${rate}/s`,
+        path: currentPath || rootLabel
+      });
+    };
+
+    // Global bounded directory queue (non-recursive Promise.all, zero batch barriers, zero deadlocks)
+    const dirWork = [];
+    let pendingDirs = 0;
+    let resolveAllDirs = null;
+    const allDirsDone = new Promise(resolve => { resolveAllDirs = resolve; });
+
+    const scheduleDir = (dirHandle, prefix) => {
+      if (signal.cancelled || scanGen !== scanGenerationCounter) return;
+      pendingDirs++;
+      const runDir = async () => {
+        if (signal.cancelled || scanGen !== scanGenerationCounter) return;
+        try {
+          for await (const [name, entry] of dirHandle.entries()) {
+            if (signal.cancelled || scanGen !== scanGenerationCounter) break;
+            const rel = prefix ? `${prefix}/${name}` : name;
+            if (entry.kind === 'file') {
+              seenCount++;
+              // Fast extension pre-filter — NO getFile() during discovery!
+              if (!(SCANNER ? SCANNER.isAudioFileName(name) : AUDIO_EXT_RE.test(name))) {
+                if (seenCount % 40 === 0) flushBanner(`${rootLabel}/${rel}`);
+                continue;
+              }
+              const prefixedRel = `${rootLabel}/${rel}`;
+              // Lazy track record: stores fileHandle without calling expensive getFile()
+              const res = addSingleScannedTrack(null, prefixedRel, {
+                rootId,
+                source: 'handle',
+                rootName: rootLabel,
+                handle: folder.handle,
+                fileHandle: entry
+              });
+              foundCount++;
+              discoveredTrackIds.add(res.track.id);
+              if (res.added) {
+                addedCount++;
+                pendingPersistTracks.push(res.track);
+              }
+              if (res.modified) modifiedCount++;
+              touchedFolderIds.add(res.folder.id);
+              touchedFoldersMap.set(res.folder.id, res.folder);
+              if (foundCount === 1 && SCANNER) SCANNER.perfMark('first-song');
+              flushBanner(res.folder.dirPath || rootLabel, foundCount === 1);
+              flushUI(foundCount === 1);
+              // Persist in background chunks so huge scans don't lose progress
+              if (pendingPersistTracks.length >= scannerConfig.idbBulkSize) {
+                const chunk = pendingPersistTracks.splice(0, pendingPersistTracks.length);
+                persistScannedBatch(null, chunk);
+              }
+            } else if (entry.kind === 'directory') {
+              const skip = SCANNER ? SCANNER.shouldSkipDir(name, rel) : SKIP_SCAN_DIRS.has(name.toLowerCase());
+              if (!skip) scheduleDir(entry, rel);
+            }
+          }
+        } catch (e) {
+          failedCount++;
+          hadErrors = true;
+        } finally {
+          pendingDirs--;
+          if (pendingDirs === 0 && resolveAllDirs) resolveAllDirs();
         }
-      },
-      onAudioFound: ({ file, relativePath }) => {
-        const prefixedRel = relativePath ? `${rootLabel}/${relativePath}` : `${rootLabel}/${file.name}`;
-        const res = addSingleScannedTrack(file, prefixedRel, {
-          source: 'handle',
-          rootName: rootLabel,
-          handle: folder.handle
-        });
-        foundCount++;
-        if (res.added) addedCount++;
-        touchedFolderIds.add(res.folder.id);
-        if (!options.silent) {
-          updateScanBanner({
-            stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
-            path: res.folder.dirPath || rootLabel
-          });
-          // Render immediately on the very first song so the user can hit Play right away!
-          flushUI(foundCount === 1);
-        }
+      };
+      if (dirScanQueue) {
+        dirWork.push(dirScanQueue.enqueue(runDir, 0));
+      } else {
+        dirWork.push(runDir());
       }
-    });
+    };
+
+    scheduleDir(folder.handle, '');
+    await allDirsDone;
+
+    if (scanGen !== scanGenerationCounter) {
+      return { added: 0, removed: 0, total: 0, cancelled: true };
+    }
 
     signal.done = true;
+    if (SCANNER) {
+      SCANNER.perfMark('scan-end');
+      SCANNER.perfMeasure('scan-total', 'scan-start', 'scan-end');
+    }
+
     // Remove empty placeholder root folder if every song moved into unique path subfolders
     if (touchedFolderIds.size > 0 && !touchedFolderIds.has(folder.id) && folder.trackIds.length === 0) {
       const placeholderIdx = localFolders.findIndex(f => f.id === folder.id && f.trackIds.length === 0);
-      if (placeholderIdx >= 0) localFolders.splice(placeholderIdx, 1);
+      if (placeholderIdx >= 0) {
+        localFolders.splice(placeholderIdx, 1);
+        if (libraryIndex) libraryIndex.unregisterFolder(folder.id);
+      }
     }
+
+    // Safe reconciliation: ONLY remove missing tracks if the scan completed cleanly without cancellation or errors
+    let removedCount = 0;
+    if (!signal.cancelled && !hadErrors && options.isRescan) {
+      const removedIds = [];
+      for (let i = localTracks.length - 1; i >= 0; i--) {
+        const t = localTracks[i];
+        if (t.rootId === rootId && !discoveredTrackIds.has(t.id)) {
+          revokeTrackBlob(t);
+          if (libraryIndex) libraryIndex.unregisterTrack(t);
+          const fld = getFolder(t.folderId);
+          if (fld) fld.trackIds = fld.trackIds.filter(id => id !== t.id);
+          localTracks.splice(i, 1);
+          removedIds.push(t.id);
+          removedCount++;
+        }
+      }
+      if (removedIds.length && SCANNER && SCANNER.MusicIndexDB) {
+        SCANNER.MusicIndexDB.deleteBulk('tracks', removedIds);
+      }
+    }
+
+    // Flush remaining tracks & folders to IndexedDB in bulk transactions
+    persistScannedBatch(Array.from(touchedFoldersMap.values()), pendingPersistTracks);
 
     flushUI(true);
     if (!options.silent) {
+      const elapsedSec = ((performance.now() - startWall) / 1000).toFixed(1);
       const summary = signal.cancelled
         ? `Scan stopped — ${foundCount} song${foundCount === 1 ? '' : 's'} ready to play`
-        : `Scan complete — ${foundCount} song${foundCount === 1 ? '' : 's'} in ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`;
+        : `Scan complete in ${elapsedSec}s — ${foundCount} song${foundCount === 1 ? '' : 's'} in ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`;
       updateScanBanner({
         title: summary,
         stats: `${foundCount} song${foundCount === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} • ${seenCount} checked`,
-        path: signal.cancelled ? 'You can keep playing discovered songs or scan again.' : 'Grouped by unique folder path.',
+        path: signal.cancelled
+          ? 'You can keep playing discovered songs or scan again.'
+          : (removedCount ? `${addedCount} added, ${removedCount} removed.` : 'Grouped by unique folder path. Ready to play.'),
         done: true
       });
       scanHideTimer = setTimeout(hideScanBanner, 5000);
@@ -3974,7 +4357,7 @@
         playContext(first.trackIds, first.trackIds[0], first.dirPath || first.name);
       }
     }
-    return { added: addedCount, removed: 0, total: foundCount };
+    return { added: addedCount, modified: modifiedCount, removed: removedCount, total: foundCount, failed: failedCount };
   }
 
   async function openLocalFolder() {
@@ -4112,8 +4495,14 @@
           audio.pause();
         }
         revokeTrackBlob(localTracks[i]);
+        if (libraryIndex) libraryIndex.unregisterTrack(localTracks[i]);
         localTracks.splice(i, 1);
       }
+    }
+    if (libraryIndex) libraryIndex.unregisterFolder(folderId);
+    if (SCANNER && SCANNER.MusicIndexDB) {
+      SCANNER.MusicIndexDB.deleteBulk('tracks', Array.from(idSet));
+      SCANNER.MusicIndexDB.deleteBulk('folders', [folderId]);
     }
     localFolders.splice(idx, 1);
     await FolderHandleStore.remove(folderId);
@@ -4135,12 +4524,19 @@
       return;
     }
 
-    const signal = { cancelled: false, done: false };
+    const scanGen = ++scanGenerationCounter;
+    if (activeScanState && !activeScanState.done) activeScanState.cancelled = true;
+    const signal = { cancelled: false, done: false, gen: scanGen };
     activeScanState = signal;
     const touchedFolderIds = new Set();
+    const touchedFoldersMap = new Map();
+    const startWall = performance.now();
     let processed = 0;
     let added = 0;
     let lastRender = 0;
+    let lastBanner = 0;
+    let sliceStart = performance.now();
+    const budgetMs = scannerConfig.sliceBudgetMs || 6;
 
     // Show the Local Files hub right away so songs stream in visibly
     navigate({ view: 'local' });
@@ -4152,48 +4548,56 @@
       done: false
     });
 
-    const CHUNK = 20;
-    for (let i = 0; i < files.length; i += CHUNK) {
-      if (signal.cancelled) break;
-      const slice = files.slice(i, i + CHUNK);
-      slice.forEach(file => {
-        const rel = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
-        const res = addSingleScannedTrack(file, rel, { source: 'picker', rootName: 'Local Folder' });
-        touchedFolderIds.add(res.folder.id);
-        if (res.added) added++;
-        processed++;
+    for (let i = 0; i < files.length; i++) {
+      if (signal.cancelled || scanGen !== scanGenerationCounter) break;
+      const file = files[i];
+      const rel = (file.webkitRelativePath || file.name).replace(/\\/g, '/');
+      const res = addSingleScannedTrack(file, rel, {
+        rootId: 'picker',
+        source: 'picker',
+        rootName: 'Local Folder'
       });
-
-      const pct = (processed / files.length) * 100;
-      const lastFile = slice[slice.length - 1];
-      updateScanBanner({
-        stats: `${processed} / ${files.length} songs • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`,
-        path: (lastFile && (lastFile.webkitRelativePath || lastFile.name)) || '',
-        pct,
-        done: false
-      });
+      touchedFolderIds.add(res.folder.id);
+      touchedFoldersMap.set(res.folder.id, res.folder);
+      if (res.added) added++;
+      processed++;
 
       const now = performance.now();
-      if (i === 0 || now - lastRender > 220) {
+      if (i === 0 || now - lastRender >= scannerConfig.renderBatchMs) {
         lastRender = now;
         renderLibrary();
         if (currentRoute().view === 'local' || currentRoute().view === 'home') renderMainView();
       }
-      // Yield to browser so UI stays responsive and user can play songs mid-scan
-      await new Promise(resolve => setTimeout(resolve, 0));
+      if (i === 0 || now - lastBanner >= scannerConfig.progressBatchMs) {
+        lastBanner = now;
+        updateScanBanner({
+          stats: `${processed} / ${files.length} songs • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`,
+          path: rel,
+          pct: (processed / files.length) * 100,
+          done: false
+        });
+      }
+      // Adaptive time-budget yielding (scheduler.yield() when available)
+      if (now - sliceStart >= budgetMs) {
+        if (SCANNER) await SCANNER.adaptiveYield();
+        else await new Promise(r => setTimeout(r, 0));
+        sliceStart = performance.now();
+      }
     }
 
+    if (scanGen !== scanGenerationCounter) return;
     signal.done = true;
     renderLibrary();
     if (currentRoute().view === 'local' || currentRoute().view === 'home') renderMainView();
 
+    const elapsedSec = ((performance.now() - startWall) / 1000).toFixed(1);
     const summary = signal.cancelled
       ? `Scan stopped — ${processed} song${processed === 1 ? '' : 's'} ready`
-      : `Found ${processed} song${processed === 1 ? '' : 's'} across ${touchedFolderIds.size} unique folder${touchedFolderIds.size === 1 ? '' : 's'}`;
+      : `Found ${processed} song${processed === 1 ? '' : 's'} in ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'} (${elapsedSec}s)`;
     updateScanBanner({
       title: summary,
       stats: `${processed} song${processed === 1 ? '' : 's'} • ${touchedFolderIds.size} folder${touchedFolderIds.size === 1 ? '' : 's'}`,
-      path: `${added} new song${added === 1 ? '' : 's'} added.`,
+      path: `${added} new song${added === 1 ? '' : 's'} added. Tap any song to play.`,
       pct: 100,
       done: true
     });
@@ -4925,33 +5329,33 @@
     const songCount = localTracks.length;
     const mobile = isMobileDevice();
 
-    openModal(
-      mobile ? 'Auto-Scan Phone Music' : 'Auto-Scan Device Music',
-      `
-        <div style="display:flex;flex-direction:column;gap:14px">
-          <p style="font-size:13px;line-height:1.5;color:var(--text-sub);margin:0">
-            Find all songs on your ${mobile ? 'phone' : 'device'} in one tap. For privacy, browsers ask for a one-time folder or file permission — selecting <strong>Music</strong> or <strong>Downloads</strong> scans every nested subfolder automatically and skips duplicates.
-          </p>
-          <div style="display:flex;flex-direction:column;gap:10px">
-            <button type="button" class="btn-primary" id="autoScanFolderActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
-              ${canDirPicker ? 'Scan Folder &amp; Remember (Auto-Rescan)' : 'Scan Music Folder (All Subfolders)'}
-            </button>
-            <button type="button" class="btn-secondary" id="autoScanFilesActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
-              Find All Audio Files (Multi-Select)
-            </button>
-          </div>
-          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.05);cursor:pointer;font-size:13px">
-            <span>Auto-rescan saved folders on app launch</span>
-            <input type="checkbox" id="autoRescanToggleInput" ${autoRescan ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--accent)">
-          </label>
-          <div style="font-size:12px;color:var(--text-sub);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <span>Indexed: <strong>${songCount}</strong> song${songCount === 1 ? '' : 's'} across <strong>${savedCount}</strong> folder${savedCount === 1 ? '' : 's'}</span>
-            <span>Never uploaded</span>
-          </div>
+    openModal(`
+      <div class="modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
+        <h2 style="margin:0;font-size:19px;font-weight:800;color:var(--text-primary)">${mobile ? 'Auto-Scan Phone Music' : 'Auto-Scan Device Music'}</h2>
+        <button type="button" class="icon-btn" id="modalCloseOnlyBtn" aria-label="Close modal">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <p style="font-size:13px;line-height:1.5;color:var(--text-secondary);margin:0">
+          Find all songs on your ${mobile ? 'phone' : 'device'} in one tap. For privacy, browsers ask for a one-time folder or file permission — selecting <strong>Music</strong> or <strong>Downloads</strong> scans every nested subfolder automatically and skips duplicates.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <button type="button" class="btn-primary" id="autoScanFolderActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
+            ${canDirPicker ? 'Scan Folder &amp; Remember (Auto-Rescan)' : 'Scan Music Folder (All Subfolders)'}
+          </button>
+          <button type="button" class="btn-secondary" id="autoScanFilesActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
+            Find All Audio Files (Multi-Select)
+          </button>
         </div>
-      `,
-      `<button type="button" class="btn-secondary" id="modalCloseOnlyBtn">Close</button>`
-    );
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--rule);cursor:pointer;font-size:13px;color:var(--text-primary)">
+          <span>Auto-rescan saved folders on app launch</span>
+          <input type="checkbox" id="autoRescanToggleInput" ${autoRescan ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--accent)">
+        </label>
+        <div style="font-size:12px;color:var(--text-secondary);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <span>Indexed: <strong>${songCount}</strong> song${songCount === 1 ? '' : 's'} across <strong>${savedCount}</strong> folder${savedCount === 1 ? '' : 's'}</span>
+          <span>Never uploaded</span>
+        </div>
+      </div>
+    `);
 
     const toggle = $('autoRescanToggleInput');
     if (toggle) {
@@ -4979,32 +5383,132 @@
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
   }
 
+  async function restoreCachedMusicIndex() {
+    if (!SCANNER || !SCANNER.MusicIndexDB) return 0;
+    const [cachedFolders, cachedTracks] = await Promise.all([
+      SCANNER.MusicIndexDB.getAll('folders'),
+      SCANNER.MusicIndexDB.getAll('tracks')
+    ]);
+    if (!cachedFolders.length && !cachedTracks.length) return 0;
+
+    let restoredTracks = 0;
+    let sliceStart = performance.now();
+    for (let i = 0; i < cachedFolders.length; i++) {
+      const cf = cachedFolders[i];
+      if (!cf || !cf.id) continue;
+      if (libraryIndex && libraryIndex.getFolderById(cf.id)) continue;
+      const folder = {
+        id: cf.id,
+        rootId: cf.rootId || cf.id,
+        name: cf.name || 'Saved Folder',
+        dirPath: cf.dirPath || cf.name || 'Saved Folder',
+        handle: null,
+        trackIds: [],
+        subfolders: [],
+        source: cf.source || 'handle',
+        needsPermission: true,
+        cover: makeFolderCover(cf.dirPath || cf.name || 'Saved Folder'),
+        lastScanned: cf.lastScanned || 0
+      };
+      localFolders.push(folder);
+      if (libraryIndex) libraryIndex.registerFolder(folder);
+    }
+
+    for (let i = 0; i < cachedTracks.length; i++) {
+      const ct = cachedTracks[i];
+      if (!ct || !ct.id) continue;
+      if (libraryIndex && libraryIndex.getTrackById(ct.id)) continue;
+      const folder = getFolder(ct.folderId);
+      const entry = {
+        id: ct.id,
+        title: ct.title || ct.fileName || 'Track',
+        artistId: 'local',
+        artistName: ct.artistName || 'Local Artist',
+        albumId: 'local-al',
+        albumName: ct.albumName || ct.folderName || 'Local Files',
+        rootId: ct.rootId || '',
+        folderId: ct.folderId || null,
+        folderName: ct.folderName || (folder ? folder.name : 'Local Files'),
+        subfolder: 'Root',
+        relativePath: ct.relativePath || ct.fileName || '',
+        fileName: ct.fileName || '',
+        fileSize: ct.fileSize || 0,
+        lastModified: ct.lastModified || 0,
+        fingerprint: ct.fingerprint || '',
+        fileKey: `${(ct.fileName || '').replace(/\\/g, '/')}|${ct.fingerprint || '0:0'}`,
+        duration: ct.duration || 0,
+        plays: 0,
+        genre: ct.genre || 'Local',
+        explicit: false,
+        color: '#10b981',
+        cover: (folder && folder.cover) ? folder.cover : DEFAULT_LOCAL_COVER,
+        type: 'track',
+        localUrl: '',
+        fileRef: null,
+        fileHandle: ct.fileHandle || null,
+        _metaParsed: Boolean(ct.title && ct.duration > 0),
+        _metaScheduled: false,
+        lyrics: [{ time: 0, text: `♪ Playing from ${ct.folderName || 'Local Files'} — open Visualizer for live spectrum! ♪` }]
+      };
+      localTracks.push(entry);
+      if (folder) folder.trackIds.push(entry.id);
+      if (libraryIndex) libraryIndex.registerTrack(entry);
+      restoredTracks++;
+
+      if (performance.now() - sliceStart >= (scannerConfig.sliceBudgetMs || 6)) {
+        await SCANNER.adaptiveYield();
+        sliceStart = performance.now();
+      }
+    }
+    return restoredTracks;
+  }
+
   async function restoreSavedFolders() {
+    // 1. Display cached library index immediately before touching filesystem permissions
+    if (SCANNER) SCANNER.perfMark('restore-cache-start');
+    const cachedCount = await restoreCachedMusicIndex();
+    if (cachedCount > 0) {
+      if (SCANNER) {
+        SCANNER.perfMark('restore-cache-end');
+        SCANNER.perfMeasure('restore-cache', 'restore-cache-start', 'restore-cache-end');
+      }
+      renderLibrary();
+      if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
+    }
+
+    // 2. Restore saved directory handles & reconcile in background if permission is already granted
     const saved = await FolderHandleStore.getAll();
     if (!saved.length) return;
     let totalAutoFound = 0;
     const autoScanEnabled = state.autoScanMobileFolders !== false;
     for (const rec of saved) {
       if (!rec || !rec.handle) continue;
-      if (localFolders.some(f => f.id === rec.id)) continue;
-      const folder = {
-        id: rec.id,
-        name: rec.name || rec.handle.name || 'Saved Folder',
-        handle: rec.handle,
-        trackIds: [],
-        subfolders: [],
-        source: 'handle',
-        needsPermission: true,
-        cover: makeFolderCover(rec.name || rec.handle.name || 'Saved Folder'),
-        lastScanned: 0
-      };
-      localFolders.push(folder);
+      let folder = getFolder(rec.id);
+      if (!folder) {
+        folder = {
+          id: rec.id,
+          rootId: rec.id,
+          name: rec.name || rec.handle.name || 'Saved Folder',
+          dirPath: rec.name || rec.handle.name || 'Saved Folder',
+          handle: rec.handle,
+          trackIds: [],
+          subfolders: [],
+          source: 'handle',
+          needsPermission: true,
+          cover: makeFolderCover(rec.name || rec.handle.name || 'Saved Folder'),
+          lastScanned: 0
+        };
+        localFolders.push(folder);
+        if (libraryIndex) libraryIndex.registerFolder(folder);
+      } else {
+        folder.handle = rec.handle;
+      }
       if (!autoScanEnabled) continue;
       try {
         if (typeof rec.handle.queryPermission === 'function') {
           const perm = await rec.handle.queryPermission({ mode: 'read' });
           if (perm === 'granted') {
-            const stats = await scanFolderHandle(folder, { silent: true });
+            const stats = await scanFolderHandle(folder, { silent: true, isRescan: true });
             if (stats && stats.added > 0) totalAutoFound += stats.added;
           }
         }
@@ -5013,7 +5517,7 @@
       }
     }
     if (totalAutoFound > 0) {
-      toast(`Auto-scanned ${totalAutoFound} song${totalAutoFound === 1 ? '' : 's'} from saved folders`, 'success');
+      toast(`Auto-scanned ${totalAutoFound} new song${totalAutoFound === 1 ? '' : 's'} from saved folders`, 'success');
     }
     renderLibrary();
     if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
@@ -5724,6 +6228,12 @@
       rescanAllServerFolders();
       return;
     }
+    if (e.target.closest('[data-load-more-tracks]')) {
+      runtime.trackTableLimit = (Number(runtime.trackTableLimit) || 200) + 300;
+      renderMainView();
+      return;
+    }
+
     if (e.target.closest('#localViewUploadBtn') || e.target.closest('#localDropzoneFilesBtn')) {
       $('localFileInput').click();
       return;

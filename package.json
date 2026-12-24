@@ -9,7 +9,7 @@
     "start": "next start -p 3000",
     "start:local": "next start -H 127.0.0.1 -p 3000",
     "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && node --check public/engine/audio.js && node --check public/engine/data.js && node --check public/engine/script.js && node --check public/sw.js"
+    "check": "tsc --noEmit && node --check public/engine/audio.js && node --check public/engine/data.js && node --check public/engine/scanner.js && node --check public/engine/script.js && node --check public/sw.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",

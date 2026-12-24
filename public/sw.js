@@ -6,13 +6,14 @@
 
 'use strict';
 
-const CACHE_NAME = 'noappmusic-next-v32';
+const CACHE_NAME = 'noappmusic-next-v34';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
   '/favicon.ico',
   '/engine/data.js',
   '/engine/audio.js',
+  '/engine/scanner.js',
   '/engine/script.js',
   '/image/logo.svg',
   '/image/logo.png',
