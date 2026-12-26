@@ -10,8 +10,8 @@
   grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.1fr) minmax(220px, 1fr);
   align-items: center;
   gap: 18px;
-  height: var(--player-h);
-  padding: 0 36px;
+  height: calc(var(--player-h) + env(safe-area-inset-bottom, 0px));
+  padding: 0 36px env(safe-area-inset-bottom, 0px);
   background: var(--bg-black);
   border-top: 1px solid var(--rule-strong);
   user-select: none;

@@ -1,18 +1,32 @@
 package online.noappmusic.app
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -20,6 +34,25 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     private val appUrl = "https://noappmusic.online"
+
+    /**
+     * Prevents Chromium WebView from suspending audio playback when the app
+     * moves to recent apps or when the screen is locked.
+     */
+    private class BackgroundWebView(context: Context) : WebView(context) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            if (visibility != View.GONE && visibility != View.INVISIBLE) {
+                super.onWindowVisibilityChanged(visibility)
+            }
+        }
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // After notification prompt completes, prompt for unrestricted battery if needed
+        requestUnrestrictedBatteryIfNeeded()
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -46,8 +79,38 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        webView = WebView(this)
-        setContentView(webView)
+        requestNotificationPermissionIfNeeded()
+        startPlaybackService()
+
+        webView = BackgroundWebView(this)
+        webView.setBackgroundColor(Color.parseColor("#0c0c0c"))
+
+        val rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0c0c0c"))
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+
+        // Keep WebView safely clear of camera cutouts, notches, status bar, and nav bar
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+
+        val insetsController = WindowCompat.getInsetsController(window, rootContainer)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = false
+
+        setContentView(rootContainer)
+        ViewCompat.requestApplyInsets(rootContainer)
 
         val settings = webView.settings
         settings.javaScriptEnabled = true
@@ -104,7 +167,8 @@ class MainActivity : AppCompatActivity() {
                 if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
-                    finish()
+                    // Move to recent apps instead of finishing so music keeps playing
+                    moveTaskToBack(true)
                 }
             }
         })
@@ -113,6 +177,57 @@ class MainActivity : AppCompatActivity() {
             webView.restoreState(savedInstanceState)
         } else {
             webView.loadUrl(appUrl)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.resumeTimers()
+        startPlaybackService()
+    }
+
+    // Intentionally do not call webView.onPause() or webView.pauseTimers()
+    // so audio keeps playing in recent apps and on the lock screen.
+
+    private fun startPlaybackService() {
+        val intent = Intent(this, MusicPlaybackService::class.java).apply {
+            action = MusicPlaybackService.ACTION_START
+        }
+        try {
+            ContextCompat.startForegroundService(this, intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        requestUnrestrictedBatteryIfNeeded()
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestUnrestrictedBatteryIfNeeded() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+            }
         }
     }
 

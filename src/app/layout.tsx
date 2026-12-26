@@ -33,6 +33,7 @@ const SITE_URL = 'https://noappmusic.online';
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover',
   themeColor: '#0c0c0c'
 };
 

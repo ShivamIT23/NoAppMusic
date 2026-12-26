@@ -4466,6 +4466,14 @@
       }
       return;
     }
+    if (folder.source === 'mediastore') {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.scanMediaStore === 'function') {
+        bridge.scanMediaStore();
+        toast('Refreshing phone music library…');
+      }
+      return;
+    }
     if (folder.source !== 'handle' || !folder.handle) {
       toast('Re-open this folder to refresh its songs');
       return;
@@ -5333,7 +5341,164 @@
     return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
   }
 
+  function getNativeBridge() {
+    try {
+      const b = window.NoAppMusicNative;
+      if (b && typeof b.isNativeApp === 'function' && b.isNativeApp()) return b;
+    } catch (e) {}
+    return null;
+  }
+
+  function syncNativeMediaStoreTracks(items) {
+    if (!Array.isArray(items)) return { added: 0, removed: 0, total: 0 };
+    const seenTrackIds = new Set();
+    const seenFolderIds = new Set();
+    let added = 0;
+    let removed = 0;
+    const now = Date.now();
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item || !item.id || !item.audioUrl) continue;
+      const folderPath = String(item.folderPath || 'Device Music').trim() || 'Device Music';
+      const folderName = String(item.folderName || folderPath.split('/').pop() || 'Device Music').trim() || 'Device Music';
+      const rootId = 'mediastore';
+      const folderId = 'msfld_' + (SCANNER ? SCANNER.fnv1aHash(folderPath.toLowerCase()) : folderPath.replace(/[^a-z0-9]/gi, '_').toLowerCase());
+      seenFolderIds.add(folderId);
+
+      let folder = getFolder(folderId);
+      if (!folder) {
+        folder = {
+          id: folderId,
+          rootId,
+          name: folderName,
+          dirPath: folderPath,
+          handle: null,
+          trackIds: [],
+          subfolders: [],
+          source: 'mediastore',
+          needsPermission: false,
+          cover: makeFolderCover(folderPath),
+          lastScanned: now
+        };
+        localFolders.push(folder);
+        if (libraryIndex) libraryIndex.registerFolder(folder);
+      } else {
+        folder.name = folderName;
+        folder.needsPermission = false;
+        folder.lastScanned = now;
+      }
+
+      const trackId = 'ms_' + String(item.id);
+      seenTrackIds.add(trackId);
+      const existing = libraryIndex ? libraryIndex.getTrackById(trackId) : localTracks.find(t => t.id === trackId);
+      const cover = item.coverUrl || folder.cover || DEFAULT_LOCAL_COVER;
+      const duration = Number(item.duration) || 0;
+      const fileSize = Number(item.fileSize) || 0;
+      const lastModified = Number(item.lastModified) || 0;
+      const fingerprint = SCANNER ? SCANNER.makeFileFingerprint(fileSize, lastModified) : `${fileSize}:${lastModified}`;
+
+      if (existing) {
+        existing.title = item.title || existing.title;
+        existing.artistName = item.artistName || existing.artistName;
+        existing.albumName = item.albumName || existing.albumName;
+        existing.duration = duration || existing.duration;
+        existing.localUrl = item.audioUrl;
+        existing.cover = cover;
+        existing.fileSize = fileSize;
+        existing.lastModified = lastModified;
+        existing.fingerprint = fingerprint;
+        existing._metaParsed = true;
+      } else {
+        const entry = {
+          id: trackId,
+          title: item.title || item.fileName || 'Track',
+          artistId: 'local',
+          artistName: item.artistName || 'Unknown Artist',
+          albumId: 'local-al',
+          albumName: item.albumName || folderName,
+          rootId,
+          folderId: folder.id,
+          folderName: folder.name,
+          subfolder: 'Root',
+          relativePath: item.relativePath || `${folderPath}/${item.fileName || item.title}`,
+          fileName: item.fileName || `${item.title || 'track'}.mp3`,
+          fileSize,
+          lastModified,
+          fingerprint,
+          fileKey: `${trackId}|${fingerprint}`,
+          duration,
+          plays: 0,
+          genre: 'Local',
+          explicit: false,
+          color: '#10b981',
+          cover,
+          type: 'track',
+          source: 'mediastore',
+          localUrl: item.audioUrl,
+          fileRef: null,
+          fileHandle: null,
+          _metaParsed: true,
+          _metaScheduled: true,
+          lyrics: [{ time: 0, text: `♪ Playing from ${folder.name} — open Visualizer for live spectrum! ♪` }]
+        };
+        localTracks.push(entry);
+        folder.trackIds.push(entry.id);
+        if (libraryIndex) libraryIndex.registerTrack(entry);
+        added++;
+      }
+    }
+
+    // Remove stale MediaStore tracks that were deleted from device storage
+    for (let i = localTracks.length - 1; i >= 0; i--) {
+      const t = localTracks[i];
+      if (t && t.source === 'mediastore' && !seenTrackIds.has(t.id)) {
+        const fld = getFolder(t.folderId);
+        if (fld) fld.trackIds = fld.trackIds.filter(id => id !== t.id);
+        if (libraryIndex) libraryIndex.unregisterTrack(t);
+        localTracks.splice(i, 1);
+        removed++;
+      }
+    }
+
+    // Remove empty MediaStore folders
+    for (let i = localFolders.length - 1; i >= 0; i--) {
+      const f = localFolders[i];
+      if (f && f.source === 'mediastore' && !seenFolderIds.has(f.id) && f.trackIds.length === 0) {
+        if (libraryIndex) libraryIndex.unregisterFolder(f.id);
+        localFolders.splice(i, 1);
+      }
+    }
+
+    renderLibrary();
+    if (['local', 'home', 'settings'].includes(currentRoute().view)) renderMainView();
+
+    const total = localTracks.filter(t => t.source === 'mediastore').length;
+    if (added > 0 && !runtime._nativeInitialToastShown) {
+      runtime._nativeInitialToastShown = true;
+      toast(`Loaded ${total} song${total === 1 ? '' : 's'} from your phone instantly`, 'success');
+    } else if (added > 0 || removed > 0) {
+      toast(`Phone music updated: ${added} added, ${removed} removed`, added > 0 ? 'success' : '');
+    }
+    return { added, removed, total };
+  }
+
+  window.__noAppMusicOnMediaStoreTracks = function (items) {
+    try {
+      syncNativeMediaStoreTracks(items);
+    } catch (e) {
+      console.error('MediaStore sync failed:', e);
+    }
+  };
+
+  window.__noAppMusicOnPermissionResult = function (granted) {
+    if (!granted) {
+      toast('Audio permission denied. Allow access to scan phone music automatically.', 'danger');
+    }
+  };
+
   function openMobileAutoScanModal() {
+    const nativeBridge = getNativeBridge();
     const canDirPicker = typeof window.showDirectoryPicker === 'function';
     const autoRescan = state.autoScanMobileFolders !== false;
     const savedCount = localFolders.length;
@@ -5347,10 +5512,16 @@
       </div>
       <div style="display:flex;flex-direction:column;gap:14px">
         <p style="font-size:13px;line-height:1.5;color:var(--text-secondary);margin:0">
-          Find all songs on your ${mobile ? 'phone' : 'device'} in one tap. For privacy, browsers ask for a one-time folder or file permission — selecting <strong>Music</strong> or <strong>Downloads</strong> scans every nested subfolder automatically and skips duplicates.
+          ${nativeBridge
+            ? 'Read all songs directly from Android\'s <strong>MediaStore</strong> database — instant indexing with titles, artists, albums, durations &amp; cover art.'
+            : `Find all songs on your ${mobile ? 'phone' : 'device'} in one tap. For privacy, browsers ask for a one-time folder or file permission — selecting <strong>Music</strong> or <strong>Downloads</strong> scans every nested subfolder automatically and skips duplicates.`}
         </p>
         <div style="display:flex;flex-direction:column;gap:10px">
-          <button type="button" class="btn-primary" id="autoScanFolderActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
+          ${nativeBridge ? `
+          <button type="button" class="btn-primary" id="autoScanNativeBtn" style="width:100%;justify-content:center;padding:12px 16px">
+            Scan Phone Music Instantly (MediaStore)
+          </button>` : ''}
+          <button type="button" class="${nativeBridge ? 'btn-secondary' : 'btn-primary'}" id="autoScanFolderActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
             ${canDirPicker ? 'Scan Folder &amp; Remember (Auto-Rescan)' : 'Scan Music Folder (All Subfolders)'}
           </button>
           <button type="button" class="btn-secondary" id="autoScanFilesActionBtn" style="width:100%;justify-content:center;padding:12px 16px">
@@ -5367,6 +5538,14 @@
         </div>
       </div>
     `);
+
+    const nativeBtn = $('autoScanNativeBtn');
+    if (nativeBtn && nativeBridge) {
+      nativeBtn.addEventListener('click', () => {
+        closeModal();
+        nativeBridge.scanMediaStore();
+      });
+    }
 
     const toggle = $('autoRescanToggleInput');
     if (toggle) {
@@ -5475,6 +5654,16 @@
   }
 
   async function restoreSavedFolders() {
+    // 0. If running inside the Android APK, query MediaStore directly (instant OS SQLite index)
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge) {
+      try {
+        if (nativeBridge.hasAudioPermission()) {
+          nativeBridge.scanMediaStore();
+        }
+      } catch (e) {}
+    }
+
     // 1. Display cached library index immediately before touching filesystem permissions
     if (SCANNER) SCANNER.perfMark('restore-cache-start');
     const cachedCount = await restoreCachedMusicIndex();
