@@ -1,4 +1,0 @@
-#Thu Dec 24 20:00:46 IST 2026
-base.0=T\:\\Test Projects\\Collab_Spotify_Project\\android-app\\app\\build\\intermediates\\dex\\debugAndroidTest\\mergeProjectDexDebugAndroidTest\\0\\classes.dex
-path.0=0/classes.dex
-renamed.0=classes.dex
