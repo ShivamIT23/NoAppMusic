@@ -867,22 +867,32 @@ class MainActivity : AppCompatActivity() {
         requestUnrestrictedBatteryIfNeeded()
     }
 
-    @SuppressLint("BatteryLife")
     private fun requestUnrestrictedBatteryIfNeeded() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (pm.isIgnoringBatteryOptimizations(packageName)) return
 
-        try {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
+        val prefs = getSharedPreferences("noappmusic_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("battery_tip_shown", false)) return
+        prefs.edit().putBoolean("battery_tip_shown", true).apply()
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Keep Music Playing in Background")
+            .setMessage("To prevent Android from stopping music in recent apps or on the lock screen, open Battery settings and select Unrestricted.")
+            .setPositiveButton("Open Settings") { _, _ ->
+                try {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) {
+                    }
+                }
             }
-            startActivity(intent)
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: Exception) {
-            }
-        }
+            .setNegativeButton("Later", null)
+            .show()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

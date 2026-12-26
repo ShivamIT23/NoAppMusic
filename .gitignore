@@ -28,6 +28,11 @@ desktop.ini
 # Allow example environment files
 !.env.example
 
+# Android release signing secrets
+android-app/keystore.properties
+android-app/*.jks
+android-app/*.keystore
+
 # Backup files
 *~
 *.bak
