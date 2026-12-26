@@ -3201,39 +3201,184 @@
     $('modalCancelBtn').addEventListener('click', closeModal);
   }
 
+  const SHORTCUT_DEFS = [
+    { id: 'playPause', label: 'Play / Pause', defaultCombo: 'Space' },
+    { id: 'seekBack', label: 'Seek -5s', defaultCombo: 'ArrowLeft' },
+    { id: 'seekForward', label: 'Seek +5s', defaultCombo: 'ArrowRight' },
+    { id: 'volUp', label: 'Volume +5%', defaultCombo: 'ArrowUp' },
+    { id: 'volDown', label: 'Volume -5%', defaultCombo: 'ArrowDown' },
+    { id: 'prevTrack', label: 'Previous Track', defaultCombo: 'Shift+ArrowLeft' },
+    { id: 'nextTrack', label: 'Next Track', defaultCombo: 'Shift+ArrowRight' },
+    { id: 'mute', label: 'Mute / Unmute', defaultCombo: 'M' },
+    { id: 'shuffle', label: 'Toggle Shuffle', defaultCombo: 'S' },
+    { id: 'repeat', label: 'Cycle Repeat', defaultCombo: 'R' },
+    { id: 'like', label: 'Like Current Song', defaultCombo: 'L' },
+    { id: 'queue', label: 'Toggle Queue Panel', defaultCombo: 'Q' },
+    { id: 'lyrics', label: 'Toggle Lyrics Panel', defaultCombo: 'Y' },
+    { id: 'viz', label: 'Toggle Visualizer', defaultCombo: 'V' },
+    { id: 'eq', label: 'Open Equalizer', defaultCombo: 'E' },
+    { id: 'fullscreen', label: 'Fullscreen Player', defaultCombo: 'F' },
+    { id: 'search', label: 'Focus Search', defaultCombo: 'Ctrl+K' },
+    { id: 'searchAlt', label: 'Focus Search (Alt)', defaultCombo: '/' },
+    { id: 'shortcuts', label: 'Keyboard Shortcuts', defaultCombo: '?' }
+  ];
+
+  function getShortcutCombo(id) {
+    const def = SHORTCUT_DEFS.find(d => d.id === id);
+    if (!def) return '';
+    if (state.customShortcuts && Object.prototype.hasOwnProperty.call(state.customShortcuts, id)) {
+      return state.customShortcuts[id] || '';
+    }
+    return def.defaultCombo;
+  }
+
+  function eventToCombo(e) {
+    const key = e.key;
+    if (!key || ['Control', 'Shift', 'Alt', 'Meta'].includes(key)) return '';
+    const parts = [];
+    if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+    if (e.altKey) parts.push('Alt');
+    let mainKey = key;
+    if (e.code === 'Space' || key === ' ') {
+      mainKey = 'Space';
+    } else if (key.length === 1 && /^[a-zA-Z]$/.test(key)) {
+      mainKey = key.toUpperCase();
+    }
+    const isShiftedPunct = key.length === 1 && !/^[a-zA-Z0-9]$/.test(key) && key !== ' ';
+    if (e.shiftKey && !isShiftedPunct) parts.push('Shift');
+    parts.push(mainKey);
+    return parts.join('+');
+  }
+
+  function formatShortcutCombo(combo) {
+    if (!combo) return 'Unset';
+    return combo
+      .split('+')
+      .map(part => {
+        if (part === 'ArrowLeft') return '←';
+        if (part === 'ArrowRight') return '→';
+        if (part === 'ArrowUp') return '↑';
+        if (part === 'ArrowDown') return '↓';
+        if (part === 'Ctrl') return 'Ctrl/Cmd';
+        return part;
+      })
+      .join(' + ');
+  }
+
   function openShortcutsModal() {
-    const list = [
-      ['Space', 'Play / Pause'],
-      ['← / →', 'Seek -5s / +5s'],
-      ['↑ / ↓', 'Volume +5% / -5%'],
-      ['Shift + ←/→', 'Previous / Next'],
-      ['M', 'Mute / Unmute'],
-      ['S', 'Toggle Shuffle'],
-      ['R', 'Cycle Repeat'],
-      ['L', 'Like Current Song'],
-      ['Q', 'Toggle Queue Panel'],
-      ['Y', 'Toggle Lyrics Panel'],
-      ['V', 'Toggle Visualizer'],
-      ['E', 'Open Equalizer'],
-      ['F', 'Fullscreen Player'],
-      ['Ctrl/Cmd + K', 'Focus Search'],
-      ['?', 'Keyboard Shortcuts'],
-      ['Esc', 'Close Modal / Overlay']
-    ];
-    openModal(`
-      <div class="modal-header">
-        <h2>Keyboard Shortcuts</h2>
-        <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
-      </div>
-      <div class="shortcut-grid">
-        ${list.map(([k, desc]) => `<div class="shortcut-row"><span>${esc(desc)}</span><span class="kbd">${esc(k)}</span></div>`).join('')}
-      </div>
-      <div class="modal-actions">
-        <button class="btn-primary" id="modalCancelBtn">Got it</button>
-      </div>
-    `);
-    $('modalCloseBtn').addEventListener('click', closeModal);
-    $('modalCancelBtn').addEventListener('click', closeModal);
+    let recordingId = null;
+    let captureHandler = null;
+
+    const cleanupCapture = () => {
+      if (captureHandler) {
+        document.removeEventListener('keydown', captureHandler, true);
+        captureHandler = null;
+      }
+      recordingId = null;
+    };
+
+    const renderModal = (statusMsg = '') => {
+      const hasCustom = state.customShortcuts && Object.keys(state.customShortcuts).length > 0;
+      openModal(`
+        <div class="modal-header">
+          <h2>Keyboard Shortcuts</h2>
+          <button class="icon-btn" id="modalCloseBtn">${ICONS.close}</button>
+        </div>
+        <p class="shortcut-hint">${statusMsg ? esc(statusMsg) : 'Click any shortcut badge to change it. Press Esc to cancel, or Backspace/Delete to clear.'}</p>
+        <div class="shortcut-grid">
+          ${SHORTCUT_DEFS.map(def => {
+            const combo = getShortcutCombo(def.id);
+            const isRec = recordingId === def.id;
+            const labelText = isRec ? 'Press key...' : formatShortcutCombo(combo);
+            const cls = `kbd shortcut-edit-btn${isRec ? ' recording' : ''}${!combo && !isRec ? ' unset' : ''}`;
+            return `<div class="shortcut-row"><span>${esc(def.label)}</span><button type="button" class="${cls}" data-shortcut-id="${esc(def.id)}" title="Click to change shortcut">${esc(labelText)}</button></div>`;
+          }).join('')}
+          <div class="shortcut-row"><span>Close Modal / Overlay</span><span class="kbd">Esc</span></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" id="shortcutResetBtn"${hasCustom ? '' : ' disabled'}>Reset Defaults</button>
+          <button type="button" class="btn-primary" id="modalCancelBtn">Done</button>
+        </div>
+      `);
+
+      const closeWithCleanup = () => {
+        cleanupCapture();
+        closeModal();
+      };
+      $('modalCloseBtn').addEventListener('click', closeWithCleanup);
+      $('modalCancelBtn').addEventListener('click', closeWithCleanup);
+
+      const resetBtn = $('shortcutResetBtn');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+          cleanupCapture();
+          state.customShortcuts = {};
+          saveState();
+          renderModal('All shortcuts reset to defaults.');
+        });
+      }
+
+      document.querySelectorAll('[data-shortcut-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.shortcutId;
+          cleanupCapture();
+          recordingId = id;
+          renderModal('Listening for a key combo... Press Esc to cancel or Backspace to unset.');
+
+          captureHandler = e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+              cleanupCapture();
+              renderModal('Shortcut edit cancelled.');
+              return;
+            }
+            if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+
+            if (!state.customShortcuts || typeof state.customShortcuts !== 'object') {
+              state.customShortcuts = {};
+            }
+
+            if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              state.customShortcuts[id] = '';
+              saveState();
+              const def = SHORTCUT_DEFS.find(d => d.id === id);
+              cleanupCapture();
+              renderModal(`Cleared shortcut for ${def ? def.label : id}.`);
+              return;
+            }
+
+            const combo = eventToCombo(e);
+            if (!combo) return;
+
+            let clearedLabel = '';
+            SHORTCUT_DEFS.forEach(other => {
+              if (other.id !== id && getShortcutCombo(other.id) === combo) {
+                state.customShortcuts[other.id] = '';
+                clearedLabel = other.label;
+              }
+            });
+
+            const def = SHORTCUT_DEFS.find(d => d.id === id);
+            if (def && combo === def.defaultCombo) {
+              delete state.customShortcuts[id];
+            } else {
+              state.customShortcuts[id] = combo;
+            }
+            saveState();
+            cleanupCapture();
+            const msg = clearedLabel
+              ? `Set ${def ? def.label : id} to ${formatShortcutCombo(combo)} (removed from ${clearedLabel}).`
+              : `Set ${def ? def.label : id} to ${formatShortcutCombo(combo)}.`;
+            renderModal(msg);
+          };
+
+          document.addEventListener('keydown', captureHandler, true);
+        });
+      });
+    };
+
+    renderModal();
   }
 
   function openAddToPlaylistModal(trackOrIds) {
@@ -7056,11 +7201,6 @@
   // Global Keyboard Shortcuts
   document.addEventListener('keydown', e => {
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      globalSearchInput.focus();
-      return;
-    }
     if (e.key === 'Escape') {
       closeModal();
       closeMobileSidebar();
@@ -7068,34 +7208,46 @@
       if (runtime.fullscreenOpen) closeFullscreen();
       return;
     }
+
+    const combo = eventToCombo(e);
+    if (!combo) return;
+
+    // Allow search focus shortcut even when typing
+    if (combo === getShortcutCombo('search')) {
+      e.preventDefault();
+      globalSearchInput.focus();
+      return;
+    }
     if (typing) return;
 
-    if (e.code === 'Space') { e.preventDefault(); togglePlayPause(); }
-    else if (e.key === 'ArrowRight' && e.shiftKey) nextTrack(false);
-    else if (e.key === 'ArrowLeft' && e.shiftKey) prevTrack();
-    else if (e.key === 'ArrowRight') audio.seek(audio.getCurrentTime() + 5);
-    else if (e.key === 'ArrowLeft') audio.seek(audio.getCurrentTime() - 5);
-    else if (e.key === 'ArrowUp') {
+    // Never intercept browser reload combos (Ctrl+R / Ctrl+Shift+R / Cmd+R / Cmd+Shift+R)
+    // unless the user explicitly rebound an action to that exact combo.
+    if (combo === getShortcutCombo('playPause')) { e.preventDefault(); togglePlayPause(); }
+    else if (combo === getShortcutCombo('nextTrack')) nextTrack(false);
+    else if (combo === getShortcutCombo('prevTrack')) prevTrack();
+    else if (combo === getShortcutCombo('seekForward')) audio.seek(audio.getCurrentTime() + 5);
+    else if (combo === getShortcutCombo('seekBack')) audio.seek(audio.getCurrentTime() - 5);
+    else if (combo === getShortcutCombo('volUp')) {
       e.preventDefault();
       state.volume = Math.min(1, +(state.volume + 0.05).toFixed(2));
       state.muted = false;
       audio.setVolume(state.volume); audio.setMuted(false); saveState(); updatePlayerUI();
-    } else if (e.key === 'ArrowDown') {
+    } else if (combo === getShortcutCombo('volDown')) {
       e.preventDefault();
       state.volume = Math.max(0, +(state.volume - 0.05).toFixed(2));
       audio.setVolume(state.volume); saveState(); updatePlayerUI();
-    } else if (e.key.toLowerCase() === 'm') {
+    } else if (combo === getShortcutCombo('mute')) {
       state.muted = !state.muted; audio.setMuted(state.muted); saveState(); updatePlayerUI();
-    } else if (e.key.toLowerCase() === 's') toggleShuffle();
-    else if (e.key.toLowerCase() === 'r') cycleRepeat();
-    else if (e.key.toLowerCase() === 'l') toggleLike(runtime.currentTrackId);
-    else if (e.key.toLowerCase() === 'q') openRightPanel('queue');
-    else if (e.key.toLowerCase() === 'y') openRightPanel('lyrics');
-    else if (e.key.toLowerCase() === 'v') openRightPanel('viz');
-    else if (e.key.toLowerCase() === 'e') openEqModal();
-    else if (e.key.toLowerCase() === 'f') runtime.fullscreenOpen ? closeFullscreen() : openFullscreen();
-    else if (e.key === '?') openShortcutsModal();
-    else if (e.key === '/') { e.preventDefault(); globalSearchInput.focus(); }
+    } else if (combo === getShortcutCombo('shuffle')) toggleShuffle();
+    else if (combo === getShortcutCombo('repeat')) cycleRepeat();
+    else if (combo === getShortcutCombo('like')) toggleLike(runtime.currentTrackId);
+    else if (combo === getShortcutCombo('queue')) openRightPanel('queue');
+    else if (combo === getShortcutCombo('lyrics')) openRightPanel('lyrics');
+    else if (combo === getShortcutCombo('viz')) openRightPanel('viz');
+    else if (combo === getShortcutCombo('eq')) openEqModal();
+    else if (combo === getShortcutCombo('fullscreen')) runtime.fullscreenOpen ? closeFullscreen() : openFullscreen();
+    else if (combo === getShortcutCombo('shortcuts')) openShortcutsModal();
+    else if (combo === getShortcutCombo('searchAlt')) { e.preventDefault(); globalSearchInput.focus(); }
   });
 
   // Keep background & lock-screen playback resilient across app switches and wakeups

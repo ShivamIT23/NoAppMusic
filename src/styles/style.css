@@ -1151,6 +1151,11 @@ body[data-active-view="search"] .main-content {
   gap: 6px;
 }
 
+.shortcut-hint {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 .shortcut-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1160,6 +1165,7 @@ body[data-active-view="search"] .main-content {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 8px 0;
   border-bottom: 1px solid var(--rule);
   font-size: 13px;
@@ -1171,6 +1177,25 @@ body[data-active-view="search"] .main-content {
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-primary);
+}
+.shortcut-edit-btn {
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.shortcut-edit-btn:hover {
+  border-color: var(--accent, var(--text-primary));
+  color: var(--accent, var(--text-primary));
+}
+.shortcut-edit-btn.recording {
+  border-color: var(--accent, #e84118);
+  color: var(--accent, #e84118);
+  background: color-mix(in srgb, var(--accent, #e84118) 12%, transparent);
+}
+.shortcut-edit-btn.unset {
+  color: var(--text-secondary);
+  border-style: dashed;
 }
 
 /* Minimal Toast */
