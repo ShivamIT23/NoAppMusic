@@ -139,6 +139,8 @@ export default function ExtensionControls() {
   const [miniOpen, setMiniOpen] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [apkDismissed, setApkDismissed] = useState(false);
+  const [latestApkVersion, setLatestApkVersion] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   // When user clicks X (not "Don't ask"), collapse prompt into border-locked rounded orb
   const [collapsedToOrb, setCollapsedToOrb] = useState(false);
   const [orbPos, setOrbPos] = useState<BorderPos>({ edge: 'right', ratio: 0.72 });
@@ -169,6 +171,29 @@ export default function ExtensionControls() {
     const b = window.__NOAPPMUSIC_BRIDGE__;
     if (!b) return;
     setBridge(b.exec(command, value));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/apk-version.json', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { version?: string } | null) => {
+        if (cancelled || !data || typeof data.version !== 'string') return;
+        const ver = data.version.trim();
+        if (!ver) return;
+        setLatestApkVersion(ver);
+        try {
+          setUpdateDismissed(localStorage.getItem(`noappmusic_apk_update_dismissed_${ver}`) === '1');
+        } catch {
+          // Ignore restricted storage
+        }
+      })
+      .catch(() => {
+        // Ignore network errors (offline / no version manifest)
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -677,19 +702,49 @@ export default function ExtensionControls() {
   const promptEnabled = bridge ? bridge.extPromptEnabled : fallbackPrefs.extPromptEnabled;
   const promptDismissed = bridge ? bridge.extPromptDismissed : fallbackPrefs.extPromptDismissed;
 
+  const compareVersions = (a: string, b: string): number => {
+    const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] ?? 0;
+      const db = pb[i] ?? 0;
+      if (da !== db) return da < db ? -1 : 1;
+    }
+    return 0;
+  };
+
   const isMobile =
     vp.w <= 820 ||
     (mounted && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+  const appVersionMatch =
+    mounted ? (navigator.userAgent || '').match(/NoAppMusicApp\/([\d.]+)/i) : null;
   const isInsideAndroidApp =
     mounted && /NoAppMusicApp/i.test(navigator.userAgent || '');
+  const installedApkVersion = appVersionMatch ? appVersionMatch[1] : (isInsideAndroidApp ? '1.0.0' : null);
+  const apkUpdateAvailable =
+    Boolean(isInsideAndroidApp && latestApkVersion && installedApkVersion && compareVersions(installedApkVersion, latestApkVersion) < 0);
 
   const promptEligible = mounted && !isMobile && !extInstalled && promptEnabled && !promptDismissed;
-  const apkPromptEligible = mounted && isMobile && !isInsideAndroidApp && !apkDismissed;
+  const apkPromptEligible = mounted && isMobile && (
+    apkUpdateAvailable
+      ? !updateDismissed
+      : (!isInsideAndroidApp && !apkDismissed)
+  );
   const showPrompt = promptEligible && !collapsedToOrb;
   const showApkPrompt = apkPromptEligible && !collapsedToOrb;
   const showOrb = (promptEligible || apkPromptEligible) && collapsedToOrb;
 
   const dismissApkPrompt = () => {
+    if (apkUpdateAvailable && latestApkVersion) {
+      setUpdateDismissed(true);
+      try {
+        localStorage.setItem(`noappmusic_apk_update_dismissed_${latestApkVersion}`, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
     setApkDismissed(true);
     try {
       localStorage.setItem('noappmusic_apk_prompt_dismissed', '1');
@@ -709,7 +764,7 @@ export default function ExtensionControls() {
       {showApkPrompt && (
         <div
           role="region"
-          aria-label="Download NoAppMusic Android app"
+          aria-label={apkUpdateAvailable ? 'Update NoAppMusic Android app' : 'Download NoAppMusic Android app'}
           style={{
             position: 'fixed',
             right: 16,
@@ -730,24 +785,26 @@ export default function ExtensionControls() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
             <div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--accent)', letterSpacing: '0.7px', textTransform: 'uppercase', marginBottom: 4 }}>
-                Android App
+                {apkUpdateAvailable ? `Update Available · v${latestApkVersion}` : 'Android App'}
               </div>
               <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
-                Install the NoAppMusic app?
+                {apkUpdateAvailable ? 'Update the NoAppMusic app?' : 'Install the NoAppMusic app?'}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setCollapsedToOrb(true)}
               title="Minimize to border button"
-              aria-label="Minimize APK download prompt"
+              aria-label={apkUpdateAvailable ? 'Minimize APK update prompt' : 'Minimize APK download prompt'}
               className="icon-btn btn-xs"
             >
               <CloseRoundedIcon sx={{ fontSize: 16 }} />
             </button>
           </div>
           <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45, margin: 0 }}>
-            Open NoAppMusic as a standalone app with smoother playback and quick access from your home screen.
+            {apkUpdateAvailable
+              ? `A newer version (v${latestApkVersion}) is ready. You are currently on v${installedApkVersion}. Update for the latest fixes and improvements.`
+              : 'Open NoAppMusic as a standalone app with smoother playback and quick access from your home screen.'}
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
             <a
@@ -757,14 +814,14 @@ export default function ExtensionControls() {
               style={{ height: 36, padding: '0 14px', fontSize: 12, textDecoration: 'none', gap: 6 }}
             >
               <DownloadRoundedIcon sx={{ fontSize: 16 }} />
-              <span>Download APK</span>
+              <span>{apkUpdateAvailable ? 'Update APK' : 'Download APK'}</span>
             </a>
             <button
               type="button"
               onClick={dismissApkPrompt}
               style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto', textDecoration: 'underline' }}
             >
-              Don&apos;t ask
+              {apkUpdateAvailable ? 'Later' : "Don't ask"}
             </button>
           </div>
         </div>

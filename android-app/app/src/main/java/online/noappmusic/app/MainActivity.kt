@@ -121,8 +121,18 @@ class MainActivity : AppCompatActivity() {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.cacheMode = WebSettings.LOAD_DEFAULT
-        // Mark user agent so the website hides the "Download APK" prompt inside the app
-        settings.userAgentString = "${settings.userAgentString} NoAppMusicApp/1.0"
+        // Mark user agent with the real app version so the website can hide the prompt or offer updates
+        val appVersion = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }
+        } catch (_: Exception) {
+            null
+        } ?: "1.0.0"
+        settings.userAgentString = "${settings.userAgentString} NoAppMusicApp/$appVersion"
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

@@ -304,6 +304,7 @@ export default function NoAppMusicClient({ serverMode, initialSiteContent = null
                   <a className="footer-text" href="#local" data-footer-action="local">Local Folders</a>
                   <a className="footer-text" href="#wrapped" data-footer-action="wrapped">Listening Stats</a>
                   <a className="footer-text" href="#settings" data-footer-action="settings">Offline &amp; Settings</a>
+                  <a className="footer-text" href="/noappmusic.apk" download="noappmusic.apk">Download Android App (APK)</a>
                 </div>
                 <div className="footer-col">
                   <h4>Communities</h4>
