@@ -9,6 +9,7 @@ MERGED from [androidx.appcompat:appcompat:1.7.0] C:\Users\shiva\.gradle\caches\9
 MERGED from [androidx.fragment:fragment:1.5.4] C:\Users\shiva\.gradle\caches\9.6.0\transforms\02ba57617d27ce009a46af6c924a0845\transformed\fragment-1.5.4\AndroidManifest.xml:17:1-24:12
 MERGED from [androidx.activity:activity:1.9.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\58778fe8b6de52be7e921a2cba41065e\transformed\activity-1.9.0\AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.activity:activity-ktx:1.9.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\1a1d9f6a696f798a3c0a457292a50abf\transformed\activity-ktx-1.9.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.webkit:webkit:1.12.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\457346806bdbbd488d95da5ff8ee33be\transformed\webkit-1.12.1\AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\3d720782da8de0191682bf4ce1b71167\transformed\drawerlayout-1.0.0\AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.emoji2:emoji2-views-helper:1.3.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\46d35eaf17e2e383518f463a75dc3cb1\transformed\emoji2-views-helper-1.3.0\AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.emoji2:emoji2:1.3.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\58099c9cab5863abab4b1fce0ee6ca41\transformed\emoji2-1.3.0\AndroidManifest.xml:17:1-35:12
@@ -29,7 +30,7 @@ MERGED from [androidx.lifecycle:lifecycle-livedata-core:2.6.2] C:\Users\shiva\.g
 MERGED from [androidx.lifecycle:lifecycle-runtime:2.6.2] C:\Users\shiva\.gradle\caches\9.6.0\transforms\5d43cd1ac03b8a2d29f2060dbaff35d3\transformed\lifecycle-runtime-2.6.2\AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\shiva\.gradle\caches\9.6.0\transforms\bfd35c27f149de12506d5fbea3f20951\transformed\lifecycle-viewmodel-savedstate-2.6.2\AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.core:core-ktx:1.13.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\bc6f6fa47d6b49356418dfd04662dc13\transformed\core-ktx-1.13.1\AndroidManifest.xml:2:1-7:12
-MERGED from [androidx.annotation:annotation-experimental:1.4.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\5c7ba20d3981d4d5023ce5b2045d6163\transformed\annotation-experimental-1.4.0\AndroidManifest.xml:2:1-7:12
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\c6c6db8dc0a03f46b5d21a7892e954db\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\14883c98c003735318c560fc66641ec6\transformed\cursoradapter-1.0.0\AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\f27d0a8b6f741c240fe96edcb39fb052\transformed\profileinstaller-1.3.1\AndroidManifest.xml:17:1-55:12
 MERGED from [androidx.interpolator:interpolator:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\03f926e1a04f75cc1a1cc43f8aa28377\transformed\interpolator-1.0.0\AndroidManifest.xml:17:1-22:12
@@ -162,6 +163,8 @@ MERGED from [androidx.activity:activity:1.9.0] C:\Users\shiva\.gradle\caches\9.6
 MERGED from [androidx.activity:activity:1.9.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\58778fe8b6de52be7e921a2cba41065e\transformed\activity-1.9.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.activity:activity-ktx:1.9.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\1a1d9f6a696f798a3c0a457292a50abf\transformed\activity-ktx-1.9.0\AndroidManifest.xml:5:5-44
 MERGED from [androidx.activity:activity-ktx:1.9.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\1a1d9f6a696f798a3c0a457292a50abf\transformed\activity-ktx-1.9.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.webkit:webkit:1.12.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\457346806bdbbd488d95da5ff8ee33be\transformed\webkit-1.12.1\AndroidManifest.xml:5:5-44
+MERGED from [androidx.webkit:webkit:1.12.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\457346806bdbbd488d95da5ff8ee33be\transformed\webkit-1.12.1\AndroidManifest.xml:5:5-44
 MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\3d720782da8de0191682bf4ce1b71167\transformed\drawerlayout-1.0.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.drawerlayout:drawerlayout:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\3d720782da8de0191682bf4ce1b71167\transformed\drawerlayout-1.0.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.emoji2:emoji2-views-helper:1.3.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\46d35eaf17e2e383518f463a75dc3cb1\transformed\emoji2-views-helper-1.3.0\AndroidManifest.xml:5:5-44
@@ -202,8 +205,8 @@ MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\s
 MERGED from [androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2] C:\Users\shiva\.gradle\caches\9.6.0\transforms\bfd35c27f149de12506d5fbea3f20951\transformed\lifecycle-viewmodel-savedstate-2.6.2\AndroidManifest.xml:20:5-44
 MERGED from [androidx.core:core-ktx:1.13.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\bc6f6fa47d6b49356418dfd04662dc13\transformed\core-ktx-1.13.1\AndroidManifest.xml:5:5-44
 MERGED from [androidx.core:core-ktx:1.13.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\bc6f6fa47d6b49356418dfd04662dc13\transformed\core-ktx-1.13.1\AndroidManifest.xml:5:5-44
-MERGED from [androidx.annotation:annotation-experimental:1.4.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\5c7ba20d3981d4d5023ce5b2045d6163\transformed\annotation-experimental-1.4.0\AndroidManifest.xml:5:5-44
-MERGED from [androidx.annotation:annotation-experimental:1.4.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\5c7ba20d3981d4d5023ce5b2045d6163\transformed\annotation-experimental-1.4.0\AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\c6c6db8dc0a03f46b5d21a7892e954db\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:5:5-44
+MERGED from [androidx.annotation:annotation-experimental:1.4.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\c6c6db8dc0a03f46b5d21a7892e954db\transformed\annotation-experimental-1.4.1\AndroidManifest.xml:5:5-44
 MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\14883c98c003735318c560fc66641ec6\transformed\cursoradapter-1.0.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.cursoradapter:cursoradapter:1.0.0] C:\Users\shiva\.gradle\caches\9.6.0\transforms\14883c98c003735318c560fc66641ec6\transformed\cursoradapter-1.0.0\AndroidManifest.xml:20:5-44
 MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] C:\Users\shiva\.gradle\caches\9.6.0\transforms\f27d0a8b6f741c240fe96edcb39fb052\transformed\profileinstaller-1.3.1\AndroidManifest.xml:21:5-44

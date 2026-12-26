@@ -934,9 +934,15 @@
   }
 
   function updateMediaPositionState(cur, dur) {
-    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
     if (!isFinite(dur) || dur <= 0) return;
     const pos = Math.max(0, Math.min(dur, Number(cur) || 0));
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.updatePlaybackPosition === 'function') {
+      try {
+        nativeBridge.updatePlaybackPosition(Boolean(audio.isPlaying), pos, dur);
+      } catch (e) {}
+    }
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
     try {
       navigator.mediaSession.setPositionState({
         duration: dur,
@@ -947,11 +953,26 @@
   }
 
   function syncMediaSession(track) {
+    const isPlaying = Boolean(audio.isPlaying);
+    const nativeBridge = getNativeBridge();
+    if (track && nativeBridge && typeof nativeBridge.updateNowPlaying === 'function') {
+      try {
+        nativeBridge.updateNowPlaying(
+          track.title || 'NoAppMusic',
+          trackArtistName(track) || 'Local Artist',
+          trackAlbumName(track) || 'NoAppMusic',
+          String(track.cover || ''),
+          isPlaying,
+          Number(audio.getCurrentTime()) || 0,
+          Number(audio.getDuration()) || 0
+        );
+      } catch (e) {}
+    }
     if (!('mediaSession' in navigator)) return;
     bindMediaSessionHandlers();
     const ms = navigator.mediaSession;
     try {
-      ms.playbackState = audio.isPlaying ? 'playing' : 'paused';
+      ms.playbackState = isPlaying ? 'playing' : 'paused';
     } catch (e) {}
     if (!track || typeof MediaMetadata === 'undefined') return;
     const artist = trackArtistName(track);
@@ -5486,8 +5507,58 @@
     return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
   }
 
+  let _webMessageBridgeAdapter = null;
+  let _webMessageBridgeHasAudioPerm = false;
+  let _webMessageBridgeInitialized = false;
+
+  function _initWebMessageBridgeListener() {
+    if (_webMessageBridgeInitialized) return;
+    const raw = window.NoAppMusicBridge;
+    if (!raw || typeof raw.postMessage !== 'function') return;
+    _webMessageBridgeInitialized = true;
+    try {
+      raw.onmessage = function (event) {
+        try {
+          const msg = JSON.parse(String(event && event.data || '{}'));
+          if (msg.action === 'ready' && typeof msg.hasAudioPermission === 'boolean') {
+            _webMessageBridgeHasAudioPerm = msg.hasAudioPermission;
+            if (msg.hasAudioPermission) {
+              raw.postMessage(JSON.stringify({ action: 'scanMediaStore' }));
+            }
+          } else if (msg.action === 'permissionStatus' && typeof msg.granted === 'boolean') {
+            _webMessageBridgeHasAudioPerm = msg.granted;
+          }
+        } catch (e) {}
+      };
+      raw.postMessage(JSON.stringify({ action: 'ping' }));
+    } catch (e) {}
+  }
+
   function getNativeBridge() {
     try {
+      // 1. Prefer origin-restricted WebViewCompat.addWebMessageListener bridge
+      if (window.NoAppMusicBridge && typeof window.NoAppMusicBridge.postMessage === 'function') {
+        _initWebMessageBridgeListener();
+        if (!_webMessageBridgeAdapter) {
+          const send = (payload) => {
+            try {
+              window.NoAppMusicBridge.postMessage(JSON.stringify(payload));
+            } catch (e) {}
+          };
+          _webMessageBridgeAdapter = {
+            isNativeApp: () => true,
+            hasAudioPermission: () => _webMessageBridgeHasAudioPerm,
+            requestAudioPermission: () => send({ action: 'requestAudioPermission' }),
+            scanMediaStore: () => send({ action: 'scanMediaStore' }),
+            updateNowPlaying: (title, artist, album, coverUrl, isPlaying, positionSec, durationSec) =>
+              send({ action: 'updateNowPlaying', title, artist, album, coverUrl, isPlaying, positionSec, durationSec }),
+            updatePlaybackPosition: (isPlaying, positionSec, durationSec) =>
+              send({ action: 'updatePlaybackPosition', isPlaying, positionSec, durationSec })
+          };
+        }
+        return _webMessageBridgeAdapter;
+      }
+      // 2. Fallback for older Android System WebView APKs
       const b = window.NoAppMusicNative;
       if (b && typeof b.isNativeApp === 'function' && b.isNativeApp()) return b;
     } catch (e) {}
@@ -5628,6 +5699,27 @@
     return { added, removed, total };
   }
 
+  window.__noAppMusicOnMediaAction = function (action, seekSec) {
+    try {
+      if (action === 'play') {
+        if (!audio.isPlaying) {
+          if (runtime.currentTrackId) audio.play();
+          else if (typeof togglePlay === 'function') togglePlay();
+        }
+      } else if (action === 'pause') {
+        if (audio.isPlaying) audio.pause();
+      } else if (action === 'next') {
+        if (typeof nextTrack === 'function') nextTrack();
+      } else if (action === 'prev') {
+        if (typeof prevTrack === 'function') prevTrack();
+      } else if (action === 'seek' && typeof seekSec === 'number' && seekSec >= 0) {
+        if (typeof audio.seek === 'function') audio.seek(seekSec);
+      }
+      const curTrack = runtime.currentTrackId ? getTrack(runtime.currentTrackId) : null;
+      if (curTrack) syncMediaSession(curTrack);
+    } catch (e) {}
+  };
+
   window.__noAppMusicOnMediaStoreTracks = function (items) {
     try {
       syncNativeMediaStoreTracks(items);
@@ -5637,6 +5729,7 @@
   };
 
   window.__noAppMusicOnPermissionResult = function (granted) {
+    _webMessageBridgeHasAudioPerm = Boolean(granted);
     if (!granted) {
       toast('Audio permission denied. Allow access to scan phone music automatically.', 'danger');
     }
