@@ -28,6 +28,7 @@ interface LegalPageLayoutProps {
 }
 
 const LEGAL_LINKS = [
+  { href: '/top-10-music-players', label: 'Top 10 Music Players' },
   { href: '/privacy', label: 'Privacy Policy' },
   { href: '/terms', label: 'Terms & Conditions' },
   { href: '/refund', label: 'Refund Policy' },

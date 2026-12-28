@@ -39,20 +39,27 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: 'NoAppMusic — Local & Offline Music Player',
+  title: 'NoAppMusic — Free Local, Offline & Web Music Player',
   description:
-    'NoAppMusic — Free local & offline web music player at noappmusic.online. Play MP3, FLAC, WAV, M4A & OGG straight from your folders with zero uploads, no login required, 5-band EQ, visualizer, playlists, and synced lyrics.',
+    'NoAppMusic is a free browser-based music player at noappmusic.online. Play music without installing an app — open local MP3, FLAC, WAV, M4A & OGG folders offline with zero uploads, no login required, 5-band EQ, visualizer, playlists, and synced lyrics.',
   keywords: [
     'NoAppMusic',
-    'local music player',
+    'no app music',
+    'music player',
+    'free music player',
+    'best music player',
     'offline music player',
+    'local music player',
     'web music player',
+    'online music player',
     'browser mp3 player',
     'flac web player',
     'no upload music player',
-    'equalizer',
+    'no download music player',
+    'equalizer music player',
     'audio visualizer',
-    'no login music player'
+    'no login music player',
+    'play music without an app'
   ],
   authors: [{ name: 'Shivam Gupta — OpnixLabs', url: 'https://shivam-gupta.in' }],
   applicationName: 'NoAppMusic',
@@ -187,6 +194,36 @@ const JSON_LD = {
         { '@type': 'WebSite', name: 'OpnixLabs India', url: 'https://opnixlabs.in' },
         { '@type': 'WebSite', name: 'Shivam Gupta', url: 'https://shivam-gupta.in' },
         { '@type': 'WebApplication', name: 'TrueHook by OpnixLabs', url: 'https://truehook.opnixlabs.com' }
+      ]
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': `${SITE_URL}/#faq`,
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'How can I play music without installing an app?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Open NoAppMusic (noappmusic.online) in Chrome, Edge, Brave, Safari, or Firefox, pick a local music folder or drag and drop MP3, FLAC, WAV, M4A, or OGG files, and play immediately with zero uploads and no login required.'
+          }
+        },
+        {
+          '@type': 'Question',
+          name: 'Is NoAppMusic free and does it work offline?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Local folder playback, the 5-band graphic equalizer, 4-mode audio visualizer, playlists, and synced lyrics are free forever. As a Progressive Web App (PWA), NoAppMusic works offline after your first visit.'
+          }
+        },
+        {
+          '@type': 'Question',
+          name: 'What audio formats does NoAppMusic support?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'NoAppMusic plays MP3, FLAC, WAV, M4A, OGG, OPUS, AAC, MP4 audio, and WebM audio directly in your browser (actual codec support depends on your browser).'
+          }
+        }
       ]
     }
   ]

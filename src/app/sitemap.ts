@@ -10,6 +10,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       images: ['https://noappmusic.online/image/logo.png']
     },
     {
+      url: 'https://noappmusic.online/top-10-music-players',
+      lastModified: new Date('2026-12-28'),
+      changeFrequency: 'monthly',
+      priority: 0.9
+    },
+    {
       url: 'https://noappmusic.online/pricing',
       lastModified: new Date('2026-12-22'),
       changeFrequency: 'monthly',

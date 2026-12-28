@@ -296,11 +296,52 @@ export default function NoAppMusicClient({ serverMode, initialSiteContent = null
             <div className="ambient-bg" id="ambientBg"></div>
             <div className="main-content" id="mainContent"></div>
 
+            <section
+              aria-label="About NoAppMusic"
+              style={{
+                borderTop: '1px solid var(--rule)',
+                padding: '28px clamp(16px, 3vw, 32px) 12px',
+                color: 'var(--text-secondary)',
+                fontSize: '13.5px',
+                lineHeight: 1.65,
+                maxWidth: '1040px'
+              }}
+            >
+              <h2
+                style={{
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  color: 'var(--text-primary)',
+                  margin: '0 0 8px'
+                }}
+              >
+                NoAppMusic — Free Local, Offline &amp; Browser Music Player
+              </h2>
+              <p style={{ margin: '0 0 10px' }}>
+                Play music straight from your folders without installing a dedicated app, creating an account, or
+                uploading files to a server. NoAppMusic supports MP3, FLAC, WAV, M4A, OGG, OPUS, AAC, and WebM audio
+                directly in your browser with a 5-band graphic equalizer, 4-mode live audio visualizer, playlists,
+                sleep timer, synced lyrics, and full offline PWA support.
+              </p>
+              <p style={{ margin: 0 }}>
+                Comparing players? Read our{' '}
+                <a
+                  href="/top-10-music-players"
+                  style={{ color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                >
+                  Top 10 Best Music Players in 2026 (Free &amp; Paid)
+                </a>{' '}
+                guide covering NoAppMusic alongside VLC, foobar2000, MusicBee, AIMP, Spotify, Apple Music, Poweramp,
+                Roon, and TIDAL.
+              </p>
+            </section>
+
             <footer className="div-footer">
               <div className="footer-grid">
                 <div className="footer-col">
                   <h4>NoAppMusic</h4>
                   <a className="footer-text" href="#about" data-footer-action="about">About us</a>
+                  <a className="footer-text" href="/top-10-music-players">Top 10 Music Players</a>
                   <a className="footer-text" href="#local" data-footer-action="local">Local Folders</a>
                   <a className="footer-text" href="#wrapped" data-footer-action="wrapped">Listening Stats</a>
                   <a className="footer-text" href="#settings" data-footer-action="settings">Offline &amp; Settings</a>
