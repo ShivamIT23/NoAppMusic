@@ -415,9 +415,21 @@ export default function PricingClient({
         <Typography
           variant="caption"
           color="text.secondary"
-          sx={{ display: 'block', textAlign: 'center', mt: 5, lineHeight: 1.6 }}
+          sx={{ display: 'block', textAlign: 'center', mt: 5, lineHeight: 1.8 }}
         >
           Cancel anytime. Local offline playback always stays free.
+          <br />
+          <Link href="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+            Privacy Policy
+          </Link>
+          {' · '}
+          <Link href="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+            Terms &amp; Conditions
+          </Link>
+          {' · '}
+          <Link href="/refund" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: '3px' }}>
+            Refund Policy
+          </Link>
         </Typography>
       </Container>
 

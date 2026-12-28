@@ -336,7 +336,11 @@ export default function NoAppMusicClient({ serverMode, initialSiteContent = null
                 <div className="footer-legal">
                   <span>Made by <a className="footer-credit-link" href="https://shivam-gupta.in" target="_blank" rel="noopener noreferrer">Shivam Gupta</a> · <a className="footer-credit-link" href="https://opnixlabs.com" target="_blank" rel="noopener noreferrer">OpnixLabs</a></span>
                   <span aria-hidden="true">•</span>
-                  <span>Built with Next.js, TypeScript, Tailwind CSS &amp; MUI</span>
+                  <a className="footer-credit-link" href="/privacy">Privacy</a>
+                  <span aria-hidden="true">•</span>
+                  <a className="footer-credit-link" href="/terms">Terms</a>
+                  <span aria-hidden="true">•</span>
+                  <a className="footer-credit-link" href="/refund">Refunds</a>
                 </div>
                 <div className="footer-year">© 2026 OpnixLabs</div>
               </div>

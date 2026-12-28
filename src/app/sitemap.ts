@@ -20,6 +20,24 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date('2026-12-23'),
       changeFrequency: 'monthly',
       priority: 0.8
+    },
+    {
+      url: 'https://noappmusic.online/privacy',
+      lastModified: new Date('2026-12-28'),
+      changeFrequency: 'yearly',
+      priority: 0.5
+    },
+    {
+      url: 'https://noappmusic.online/terms',
+      lastModified: new Date('2026-12-28'),
+      changeFrequency: 'yearly',
+      priority: 0.5
+    },
+    {
+      url: 'https://noappmusic.online/refund',
+      lastModified: new Date('2026-12-28'),
+      changeFrequency: 'yearly',
+      priority: 0.5
     }
   ];
 }

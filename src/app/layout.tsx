@@ -76,13 +76,13 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   icons: {
     icon: [
-      { url: '/image/logo.svg?v=3', type: 'image/svg+xml' },
-      { url: '/favicon.ico?v=3', sizes: 'any' },
-      { url: '/image/favicon-32x32.png?v=3', sizes: '32x32', type: 'image/png' },
-      { url: '/image/favicon-16x16.png?v=3', sizes: '16x16', type: 'image/png' }
+      { url: '/favicon.ico', sizes: '48x48 32x32 16x16', type: 'image/x-icon' },
+      { url: '/image/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/image/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/image/logo.svg', type: 'image/svg+xml' }
     ],
-    shortcut: ['/favicon.ico?v=3'],
-    apple: [{ url: '/image/apple-touch-icon.png?v=3', sizes: '180x180' }]
+    shortcut: ['/favicon.ico'],
+    apple: [{ url: '/image/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }]
   },
   appleWebApp: {
     capable: true,
@@ -126,12 +126,19 @@ const JSON_LD = {
       '@id': `${SITE_URL}/#website`,
       url: `${SITE_URL}/`,
       name: 'NoAppMusic',
+      alternateName: ['noappmusic.online', 'No App Music'],
       description: 'Free local-first, offline-ready web music player with zero uploads and no login required.',
       inLanguage: 'en',
       publisher: {
         '@type': 'Organization',
         name: 'OpnixLabs',
-        url: 'https://opnixlabs.com'
+        url: 'https://opnixlabs.com',
+        logo: {
+          '@type': 'ImageObject',
+          url: `${SITE_URL}/image/icon-512.png`,
+          width: 512,
+          height: 512
+        }
       }
     },
     {
